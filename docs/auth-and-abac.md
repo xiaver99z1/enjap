@@ -1,0 +1,98 @@
+# Authentication (Better Auth) & Authorization (ABAC + Roles)
+
+## 1. Better Auth Setup Guidelines
+
+- Use `better-auth` with the PostgreSQL / Drizzle adapter connected to Neon.
+- Configure `BETTER_AUTH_SECRET` (>= 32 chars) and `BETTER_AUTH_URL`.
+- Extend the Better Auth `user` model with `additionalFields` required by ABAC:
+  - `role`: `"customer" | "pharmacist" | "inventory_manager" | "support" | "admin"` (default `"customer"`, `input: false` so users cannot self-assign roles during sign-up!)
+  - `accountStatus`: `"active" | "suspended" | "pending_verification"` (default `"active"`, `input: false`)
+  - `ageVerified`: `boolean` (default `false`, `input: false`)
+  - `pharmacistLicenseId`: `string | null` (`input: false`)
+  - `pharmacistLicenseVerified`: `boolean` (default `false`, `input: false`)
+- Expose the catch-all API route in TanStack Start at `src/routes/api/auth/$.ts`.
+- Never trust `role` or `userId` submitted from the client; always read from `auth.api.getSession({ headers })`.
+
+## 2. ABAC Policy Model (Role-Aware Attribute-Based Access Control)
+
+Authorization is evaluated by a single pure policy module (e.g., `src/server/authz/policy.ts`) with **default-deny** semantics:
+
+```ts
+export type Role =
+  | "customer"
+  | "pharmacist"
+  | "inventory_manager"
+  | "support"
+  | "admin";
+
+export type ProductCategory = "medicine" | "office_supplies" | "food";
+
+export type Action =
+  | "read"
+  | "create"
+  | "update"
+  | "delete"
+  | "purchase"
+  | "approve_prescription"
+  | "fulfill"
+  | "refund";
+
+export interface Subject {
+  id: string;
+  role: Role;
+  accountStatus: "active" | "suspended" | "pending_verification";
+  ageVerified: boolean;
+  pharmacistLicenseVerified: boolean;
+  mfaVerified?: boolean;
+}
+
+export interface Resource {
+  type: "product" | "cart" | "order" | "prescription" | "inventory" | "user";
+  id?: string;
+  ownerId?: string;
+  category?: ProductCategory;
+  requiresPrescription?: boolean;
+  ageRestricted?: boolean;
+  perishable?: boolean;
+  isExpired?: boolean;
+  status?: string;
+  prescriptionApproved?: boolean;
+}
+
+export interface Environment {
+  shippingCountry?: string;
+  now?: Date;
+}
+```
+
+### Core Policy Rules
+
+1. **Global Account Gate**:
+   - Any subject with `accountStatus !== "active"` is denied all mutating/purchasing actions.
+2. **Catalog Read (`product:read`)**:
+   - Public for active catalog items, except controlled/restricted metadata visible only to `pharmacist`, `inventory_manager`, or `admin`.
+3. **Purchasing (`product:purchase` / `order:create`)**:
+   - `office_supplies`: Allowed for any active authenticated user when stock is available.
+   - `food`: Denied if `isExpired === true`. If `perishable === true`, requires supported local `shippingCountry`/zone.
+   - `medicine`:
+     - Denied if `isExpired === true`.
+     - If `ageRestricted === true`, requires `subject.ageVerified === true`.
+     - If `requiresPrescription === true`, requires a valid, non-expired `prescriptionApproved === true` record owned by `subject.id`.
+4. **Medicine & Prescription Governance**:
+   - `prescription:approve_prescription` (or reject): Allowed ONLY when `subject.role === "pharmacist"` **AND** `subject.pharmacistLicenseVerified === true`. Admins cannot prescribe/approve medical prescriptions without verified pharmacist credentials.
+   - `product:create` / `product:update` for `category === "medicine"`: Allowed for `pharmacist` (verified) or `admin`.
+5. **Inventory & Catalog Management**:
+   - `inventory:update` / `product:create` / `product:update` for `office_supplies` and `food`: Allowed for `inventory_manager` or `admin`.
+   - `product:delete`: Soft-archive (`isActive = false`) preferred; hard delete restricted to `admin` with `mfaVerified === true` and zero order history.
+6. **Orders & Refunds**:
+   - `order:read`: Allowed if `resource.ownerId === subject.id` OR `subject.role` in `["support", "pharmacist", "inventory_manager", "admin"]`.
+   - `order:fulfill`: Allowed for `inventory_manager` or `admin`; orders containing prescription medicine additionally require `prescriptionApproved === true` and pharmacist sign-off.
+   - `order:refund`: Allowed for `support` (within policy limits) or `admin`.
+
+## 3. Enforcement Pattern in TanStack Start
+
+Every `createServerFn` or server route handler must:
+1. Fetch the Better Auth session from request headers.
+2. Load the target resource record (and relevant attributes like `category`, `requiresPrescription`, `ownerId`) from Neon Postgres.
+3. Call `assertAuthorized(subject, action, resource, environment)` which throws a `403 Forbidden` (or `401 Unauthorized` when unauthenticated) before any mutation occurs.
+4. Write unit tests covering both **allow** and **deny** paths for every rule in the policy matrix.

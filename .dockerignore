@@ -1,0 +1,13 @@
+.git
+.env
+.env.*
+!.env.example
+node_modules
+.vinxi
+.output
+.nitro
+.tanstack
+.vercel
+dist
+.sandbox-trash
+.sandbox-data

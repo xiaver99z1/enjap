@@ -1,0 +1,51 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Environment variables (never commit real secrets)
+.env
+.env.*
+!.env.example
+
+# TanStack Start / Vite / Vinxi / Nitro build outputs
+dist/
+build/
+.vinxi/
+.output/
+.nitro/
+.tanstack/
+.ssr/
+
+# Vercel
+.vercel/
+
+# TypeScript / caches
+*.tsbuildinfo
+.eslintcache
+.cache/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+
+# Testing / Coverage
+coverage/
+playwright-report/
+test-results/
+
+# Docker sandbox local volumes / backups
+.sandbox-trash/
+.sandbox-data/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.swp
+*.swo

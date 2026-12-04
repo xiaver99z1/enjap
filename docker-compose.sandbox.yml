@@ -1,0 +1,48 @@
+# Hardened Docker sandbox for running AI-assisted dev commands safely.
+# Protects host files, prevents destructive deletions, drops Linux capabilities,
+# and isolates `.git` and real `.env` secrets.
+
+services:
+  sandbox:
+    build:
+      context: .
+      dockerfile: docker/sandbox/Dockerfile
+    container_name: enjap-ai-sandbox
+    user: "1001:1001"
+    working_dir: /workspace
+    init: true
+
+    # Kernel & privilege hardening
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    pids_limit: 256
+    mem_limit: 4g
+    cpus: "2.0"
+
+    # Writable ephemeral scratch areas while keeping container rootfs read-only
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=512m
+      - /home/sandbox/.cache:rw,nosuid,size=512m
+      - /home/sandbox/.local:rw,nosuid,size=512m
+      - /home/sandbox/.pnpm-store:rw,nosuid,size=1536m
+
+    # Mount project workspace, isolate node_modules, and protect .git & .env
+    volumes:
+      - .:/workspace:rw
+      - sandbox_node_modules:/workspace/node_modules
+      - ./.git:/workspace/.git:ro
+      - ./.env.example:/workspace/.env:ro
+
+    environment:
+      - NODE_ENV=development
+      - PATH=/usr/local/sandbox-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      - HOME=/home/sandbox
+
+    ports:
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  sandbox_node_modules:

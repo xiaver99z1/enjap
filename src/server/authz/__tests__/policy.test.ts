@@ -7,6 +7,7 @@ function makeSubject(overrides: Partial<Subject> = {}): Subject {
     id: "user-1",
     role: "customer",
     accountStatus: "active",
+    emailVerified: true,
     ageVerified: false,
     pharmacistLicenseVerified: false,
     mfaVerified: false,
@@ -15,7 +16,7 @@ function makeSubject(overrides: Partial<Subject> = {}): Subject {
 }
 
 describe("ABAC Policy Engine", () => {
-  describe("Unauthenticated & Account Status Gate", () => {
+  describe("Unauthenticated, Email Verification & Account Status Gate", () => {
     it("allows public read of active catalog products", () => {
       const decision = evaluatePolicy(null, "read", {
         type: "product",
@@ -48,6 +49,40 @@ describe("ABAC Policy Engine", () => {
       expect(evaluatePolicy(null, "create", { type: "order" }).allowed).toBe(false);
     });
 
+    it("denies unverified-email users from purchasing, mutating, or reading privileged resources", () => {
+      const unverifiedBuyer = makeSubject({ emailVerified: false });
+      const unverifiedAdmin = makeSubject({ role: "admin", emailVerified: false });
+
+      expect(
+        evaluatePolicy(unverifiedBuyer, "purchase", {
+          type: "product",
+          category: "office_supplies",
+          stockQty: 5,
+        }).allowed,
+      ).toBe(false);
+
+      expect(
+        evaluatePolicy(unverifiedAdmin, "create", {
+          type: "product",
+          category: "office_supplies",
+        }).allowed,
+      ).toBe(false);
+
+      expect(
+        evaluatePolicy(unverifiedBuyer, "read", {
+          type: "order",
+          ownerId: unverifiedBuyer.id,
+        }).allowed,
+      ).toBe(false);
+
+      expect(
+        evaluatePolicy(unverifiedBuyer, "read", {
+          type: "user",
+          id: unverifiedBuyer.id,
+        }).allowed,
+      ).toBe(true);
+    });
+
     it("denies suspended and pending_verification users from mutating or purchasing", () => {
       const suspended = makeSubject({ accountStatus: "suspended" });
       const pending = makeSubject({ accountStatus: "pending_verification" });
@@ -70,7 +105,7 @@ describe("ABAC Policy Engine", () => {
   });
 
   describe("Office Supplies & Food Purchasing", () => {
-    it("allows active customer to purchase in-stock office supplies", () => {
+    it("allows active email-verified customer to purchase in-stock office supplies", () => {
       const customer = makeSubject();
       const decision = evaluatePolicy(customer, "purchase", {
         type: "product",
@@ -249,7 +284,7 @@ describe("ABAC Policy Engine", () => {
       ).toBe(true);
     });
 
-    it("allows only license-verified pharmacists to approve prescriptions (not admins)", () => {
+    it("allows only license-verified pharmacists to approve prescriptions (denies admin & superadmin)", () => {
       const verifiedPharmacist = makeSubject({
         role: "pharmacist",
         pharmacistLicenseVerified: true,
@@ -259,6 +294,7 @@ describe("ABAC Policy Engine", () => {
         pharmacistLicenseVerified: false,
       });
       const admin = makeSubject({ role: "admin", mfaVerified: true });
+      const superadmin = makeSubject({ role: "superadmin", mfaVerified: true });
       const customer = makeSubject({ role: "customer" });
 
       expect(
@@ -283,11 +319,80 @@ describe("ABAC Policy Engine", () => {
       ).toBe(false);
 
       expect(
+        evaluatePolicy(superadmin, "approve_prescription", {
+          type: "prescription",
+          ownerId: "buyer-1",
+        }).allowed,
+      ).toBe(false);
+
+      expect(
         evaluatePolicy(customer, "approve_prescription", {
           type: "prescription",
           ownerId: customer.id,
         }).allowed,
       ).toBe(false);
+    });
+  });
+
+  describe("Superadmin & User Governance", () => {
+    it("allows superadmin to manage catalog, inventory, and staff/admin roles without self-demotion", () => {
+      const superadmin = makeSubject({ id: "sa-1", role: "superadmin" });
+      const adminWithMfa = makeSubject({
+        id: "admin-1",
+        role: "admin",
+        mfaVerified: true,
+      });
+
+      expect(
+        evaluatePolicy(superadmin, "create", {
+          type: "product",
+          category: "medicine",
+        }).allowed,
+      ).toBe(true);
+
+      expect(
+        evaluatePolicy(superadmin, "update", {
+          type: "user",
+          id: "staff-2",
+          targetRole: "admin",
+        }).allowed,
+      ).toBe(true);
+
+      // Cannot escalate another account to superadmin
+      expect(
+        evaluatePolicy(superadmin, "update", {
+          type: "user",
+          id: "staff-2",
+          targetRole: "superadmin",
+        }).allowed,
+      ).toBe(false);
+
+      // Cannot demote or modify self via governance endpoint
+      expect(
+        evaluatePolicy(superadmin, "update", {
+          type: "user",
+          id: "sa-1",
+          targetRole: "customer",
+        }).allowed,
+      ).toBe(false);
+
+      // Admin cannot manage admin-level accounts
+      expect(
+        evaluatePolicy(adminWithMfa, "update", {
+          type: "user",
+          id: "admin-2",
+          targetRole: "admin",
+        }).allowed,
+      ).toBe(false);
+
+      // Admin with MFA can update non-admin verification flags
+      expect(
+        evaluatePolicy(adminWithMfa, "update", {
+          type: "user",
+          id: "cust-1",
+          targetRole: "customer",
+        }).allowed,
+      ).toBe(true);
     });
   });
 
@@ -334,9 +439,9 @@ describe("ABAC Policy Engine", () => {
       ).toBe(true);
     });
 
-    it("restricts hard product deletion to MFA-verified admins with no order history", () => {
+    it("restricts hard product deletion to MFA-verified admins/superadmins with no order history", () => {
       const adminNoMfa = makeSubject({ role: "admin", mfaVerified: false });
-      const adminMfa = makeSubject({ role: "admin", mfaVerified: true });
+      const superadminMfa = makeSubject({ role: "superadmin", mfaVerified: true });
       const inventoryManager = makeSubject({ role: "inventory_manager" });
 
       expect(
@@ -347,14 +452,14 @@ describe("ABAC Policy Engine", () => {
       ).toBe(false);
 
       expect(
-        evaluatePolicy(adminMfa, "delete", {
+        evaluatePolicy(superadminMfa, "delete", {
           type: "product",
           hasOrderHistory: true,
         }).allowed,
       ).toBe(false);
 
       expect(
-        evaluatePolicy(adminMfa, "delete", {
+        evaluatePolicy(superadminMfa, "delete", {
           type: "product",
           hasOrderHistory: false,
         }).allowed,

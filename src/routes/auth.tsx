@@ -13,11 +13,15 @@ function AuthPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
+  const [needsVerificationEmail, setNeedsVerificationEmail] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage(null);
+    setInfoMessage(null);
+    setNeedsVerificationEmail(false);
     setSubmitting(true);
 
     try {
@@ -31,13 +35,24 @@ function AuthPage() {
           setErrorMessage(res.error.message ?? "Sign-up failed.");
           return;
         }
+        setInfoMessage(
+          "Account created. Check your email (or dev console) to verify your address before signing in.",
+        );
+        setNeedsVerificationEmail(true);
       } else {
         const res = await authClient.signIn.email({
           email,
           password,
         });
         if (res.error) {
-          setErrorMessage(res.error.message ?? "Sign-in failed.");
+          if (res.error.status === 403) {
+            setNeedsVerificationEmail(true);
+            setErrorMessage(
+              "Please verify your email address before signing in.",
+            );
+          } else {
+            setErrorMessage(res.error.message ?? "Sign-in failed.");
+          }
           return;
         }
       }
@@ -49,8 +64,36 @@ function AuthPage() {
     }
   }
 
+  async function handleResendVerification() {
+    if (!email) {
+      setErrorMessage("Enter your email address first to resend verification.");
+      return;
+    }
+    setErrorMessage(null);
+    setInfoMessage(null);
+    setSubmitting(true);
+    try {
+      const res = await authClient.sendVerificationEmail({
+        email,
+        callbackURL: "/auth",
+      });
+      if (res.error) {
+        setErrorMessage(res.error.message ?? "Failed to resend verification email.");
+        return;
+      }
+      setInfoMessage("Verification email sent. Check your inbox (or dev server console).");
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Failed to resend verification email.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function handleSignOut() {
     setErrorMessage(null);
+    setInfoMessage(null);
     setSubmitting(true);
     try {
       await authClient.signOut();
@@ -92,6 +135,12 @@ function AuthPage() {
             <dd className="mt-0.5 font-semibold text-slate-900">{user.accountStatus}</dd>
           </div>
           <div>
+            <dt className="text-slate-500">Email Verified</dt>
+            <dd className="mt-0.5 font-semibold text-slate-900">
+              {user.emailVerified ? "Yes" : "No"}
+            </dd>
+          </div>
+          <div>
             <dt className="text-slate-500">Age Verified</dt>
             <dd className="mt-0.5 font-semibold text-slate-900">
               {user.ageVerified ? "Yes" : "No"}
@@ -129,6 +178,7 @@ function AuthPage() {
           onClick={() => {
             setMode("signin");
             setErrorMessage(null);
+            setInfoMessage(null);
           }}
           className={`flex-1 rounded-md py-2 transition-colors ${
             mode === "signin" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"
@@ -141,6 +191,7 @@ function AuthPage() {
           onClick={() => {
             setMode("signup");
             setErrorMessage(null);
+            setInfoMessage(null);
           }}
           className={`flex-1 rounded-md py-2 transition-colors ${
             mode === "signup" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"
@@ -199,6 +250,10 @@ function AuthPage() {
           />
         </div>
 
+        {infoMessage ? (
+          <p className="rounded-lg bg-emerald-50 p-3 text-xs text-emerald-800">{infoMessage}</p>
+        ) : null}
+
         {errorMessage ? (
           <p className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{errorMessage}</p>
         ) : null}
@@ -216,9 +271,21 @@ function AuthPage() {
         </button>
       </form>
 
+      {needsVerificationEmail ? (
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={handleResendVerification}
+          className="w-full rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+        >
+          Resend verification email
+        </button>
+      ) : null}
+
       <p className="text-xs text-slate-500">
         New accounts default to <code className="font-mono">role: &quot;customer&quot;</code>{" "}
-        server-side (<code className="font-mono">input: false</code> in Better Auth).
+        server-side (<code className="font-mono">input: false</code> in Better Auth) and
+        require email verification.
       </p>
     </div>
   );

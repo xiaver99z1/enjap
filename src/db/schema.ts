@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   integer,
@@ -16,6 +17,7 @@ export const userRoleEnum = pgEnum("user_role", [
   "inventory_manager",
   "support",
   "admin",
+  "superadmin",
 ]);
 
 export const accountStatusEnum = pgEnum("account_status", [
@@ -53,25 +55,34 @@ export const orderStatusEnum = pgEnum("order_status", [
 
 // --- Better Auth Core Tables + ABAC Additional Fields ---
 
-export const user = pgTable("user", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  email: text("email").notNull().unique(),
-  emailVerified: boolean("email_verified").default(false).notNull(),
-  image: text("image"),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true })
-    .defaultNow()
-    .$onUpdate(() => new Date())
-    .notNull(),
-  role: userRoleEnum("role").default("customer").notNull(),
-  accountStatus: accountStatusEnum("account_status").default("active").notNull(),
-  ageVerified: boolean("age_verified").default(false).notNull(),
-  pharmacistLicenseId: text("pharmacist_license_id"),
-  pharmacistLicenseVerified: boolean("pharmacist_license_verified")
-    .default(false)
-    .notNull(),
-});
+export const user = pgTable(
+  "user",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    email: text("email").notNull().unique(),
+    emailVerified: boolean("email_verified").default(false).notNull(),
+    image: text("image"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+    role: userRoleEnum("role").default("customer").notNull(),
+    accountStatus: accountStatusEnum("account_status").default("active").notNull(),
+    ageVerified: boolean("age_verified").default(false).notNull(),
+    pharmacistLicenseId: text("pharmacist_license_id"),
+    pharmacistLicenseVerified: boolean("pharmacist_license_verified")
+      .default(false)
+      .notNull(),
+  },
+  (table) => [
+    // Enforces at the PostgreSQL level that at most one superadmin account can exist.
+    uniqueIndex("user_single_superadmin_idx")
+      .on(table.role)
+      .where(sql`${table.role} = 'superadmin'`),
+  ],
+);
 
 export const session = pgTable("session", {
   id: text("id").primaryKey(),

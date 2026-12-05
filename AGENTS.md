@@ -36,7 +36,7 @@ See [`docs/auth-and-abac.md`](./docs/auth-and-abac.md) for the full policy matri
    - Default decision is **DENY** (fail closed).
    - Client-side UI hiding is convenience only; security lives on the server.
 3. **Evaluate all four ABAC dimensions where relevant:**
-   - **Subject**: `id`, `role` (`customer`, `pharmacist`, `inventory_manager`, `support`, `admin`), `ageVerified`, `accountStatus`, `pharmacistLicenseVerified`.
+   - **Subject**: `id`, `role` (`customer`, `pharmacist`, `inventory_manager`, `support`, `admin`, `superadmin`), `emailVerified`, `ageVerified`, `accountStatus`, `pharmacistLicenseVerified`.
    - **Resource**: `type` (`product`, `cart`, `order`, `prescription`, `inventory`, `user`), `category` (`medicine`, `office_supplies`, `food`), `ownerId`, `requiresPrescription`, `ageRestricted`, `status`.
    - **Action**: `read`, `create`, `update`, `delete`, `purchase`, `approve_prescription`, `fulfill`, `refund`.
    - **Environment**: `shippingCountry` / `region`, `mfaVerified`, `requestTime`.

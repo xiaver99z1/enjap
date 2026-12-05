@@ -11,7 +11,7 @@
   - `pharmacistLicenseId`: `string | null` (`input: false`)
   - `pharmacistLicenseVerified`: `boolean` (default `false`, `input: false`)
 - Enable Better Auth email verification (`emailAndPassword.requireEmailVerification: true`, `emailVerification.sendOnSignUp: true`, `autoSignInAfterVerification: true`).
-- Initial `superadmin` bootstrap (`/setup`): allowed ONLY when `0` users exist in `user`, gated by `SUPERADMIN_SETUP_TOKEN` (timing-safe comparison), and guarded at the PostgreSQL layer by a partial unique index (`user_single_superadmin_idx`) allowing at most one `superadmin`.
+- Initial `superadmin` bootstrap (`/setup`): allowed ONLY when `0` `superadmin` users exist in `user`, gated by `SUPERADMIN_SETUP_TOKEN` (timing-safe comparison), and guarded at the PostgreSQL layer by a partial unique index (`user_single_superadmin_idx`) allowing at most one `superadmin`.
 - Expose the catch-all API route in TanStack Start at `src/routes/api/auth/$.ts`.
 - Never trust `role` or `userId` submitted from the client; always read from `auth.api.getSession({ headers })`.
 
@@ -95,7 +95,7 @@ export interface Environment {
    - `order:refund`: Allowed for `support`, `admin`, or `superadmin`.
 7. **User Governance (`user:read` / `user:update`)**:
    - `superadmin` (active + `emailVerified === true`) may manage user roles (`customer`, `pharmacist`, `inventory_manager`, `support`, `admin`) and verification flags (`ageVerified`, `pharmacistLicenseVerified`, `accountStatus`), but cannot demote/suspend themselves or promote a second `superadmin`.
-   - `admin` requires `mfaVerified === true` and cannot modify `admin` or `superadmin` accounts.
+   - `admin` (active + `emailVerified === true`) may manage non-admin accounts (`customer`, `pharmacist`, `inventory_manager`, `support`) and verification flags, but cannot modify self, existing `admin`/`superadmin` accounts, or promote anyone to `admin`/`superadmin`.
 
 ## 3. Enforcement Pattern in TanStack Start
 

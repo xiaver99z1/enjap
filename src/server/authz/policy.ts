@@ -42,6 +42,7 @@ export interface Resource {
   type: ResourceType;
   id?: string;
   ownerId?: string;
+  currentRole?: Role;
   targetRole?: Role;
   category?: ProductCategory;
   requiresPrescription?: boolean;
@@ -68,16 +69,6 @@ export interface PolicyDecision {
 }
 
 export const DEFAULT_PERISHABLE_COUNTRIES = ["PH", "US", "SG"] as const;
-
-const MUTATING_OR_PURCHASING_ACTIONS = new Set<Action>([
-  "create",
-  "update",
-  "delete",
-  "purchase",
-  "approve_prescription",
-  "fulfill",
-  "refund",
-]);
 
 function allow(reason: string): PolicyDecision {
   return { allowed: true, reason };
@@ -164,16 +155,26 @@ function evaluateProductPolicy(
 ): PolicyDecision {
   if (action === "read") {
     if (resource.isActive === false) {
-      if (subject && subject.emailVerified && isStaffCatalogReader(subject.role)) {
-        return allow("Catalog staff may read inactive products.");
+      if (
+        subject &&
+        subject.emailVerified &&
+        subject.accountStatus === "active" &&
+        isStaffCatalogReader(subject.role)
+      ) {
+        return allow("Active catalog staff may read inactive products.");
       }
       return deny("Inactive products are not publicly readable.");
     }
     if (resource.status === "restricted_metadata") {
-      if (subject && subject.emailVerified && isStaffCatalogReader(subject.role)) {
-        return allow("Catalog staff may read restricted product metadata.");
+      if (
+        subject &&
+        subject.emailVerified &&
+        subject.accountStatus === "active" &&
+        isStaffCatalogReader(subject.role)
+      ) {
+        return allow("Active catalog staff may read restricted product metadata.");
       }
-      return deny("Restricted product metadata is visible only to authorized staff.");
+      return deny("Restricted product metadata is visible only to active authorized staff.");
     }
     return allow("Active catalog product is publicly readable.");
   }
@@ -366,28 +367,28 @@ function evaluateUserPolicy(
   }
 
   if (action === "update") {
-    if (resource.targetRole === "superadmin") {
-      return deny("Cannot assign or escalate to superadmin via user updates.");
+    if (resource.targetRole === "superadmin" || resource.currentRole === "superadmin") {
+      return deny("Cannot assign or modify superadmin via user governance updates.");
     }
 
     if (subject.role === "superadmin") {
       if (targetId && targetId === subject.id) {
         return deny("Superadmin cannot self-demote or suspend the sole superadmin account.");
       }
-      return allow("Email-verified superadmin may manage user roles and verification flags.");
+      return allow("Active email-verified superadmin may manage user roles and verification flags.");
     }
 
     if (subject.role === "admin") {
-      if (subject.mfaVerified !== true) {
-        return deny("MFA verification is required for admin user updates.");
+      if (targetId && targetId === subject.id) {
+        return deny("Admins cannot modify their own privileged governance attributes.");
       }
-      if (resource.targetRole === "admin") {
-        return deny("Only superadmin may manage admin-level accounts.");
+      if (resource.currentRole === "admin" || resource.targetRole === "admin") {
+        return deny("Only superadmin may manage or assign admin-level accounts.");
       }
-      return allow("MFA-verified admin may update non-admin user attributes.");
+      return allow("Active email-verified admin may manage non-admin user attributes.");
     }
 
-    return deny("Only superadmin or MFA-verified admin may update user governance attributes.");
+    return deny("Only active superadmin or admin may update user governance attributes.");
   }
 
   return deny(`Unsupported user action '${action}'.`);
@@ -412,17 +413,23 @@ export function evaluatePolicy(
     return deny("Authentication required.");
   }
 
+  const targetId = resource.ownerId ?? resource.id;
+  const isSelfProfileRead =
+    resource.type === "user" && action === "read" && targetId === subject.id;
+
   // Email verification gate: unverified users cannot mutate, purchase, or read privileged resources.
   if (subject.emailVerified !== true) {
-    const targetId = resource.ownerId ?? resource.id;
-    if (resource.type === "user" && action === "read" && targetId === subject.id) {
+    if (isSelfProfileRead) {
       return allow("Unverified user may read their own basic profile.");
     }
     return deny("Email verification is required before performing this action.");
   }
 
-  // Global account status gate for all mutating/purchasing actions.
-  if (MUTATING_OR_PURCHASING_ACTIONS.has(action) && subject.accountStatus !== "active") {
+  // Global account status gate: suspended/pending users cannot mutate, purchase, or read privileged resources.
+  if (subject.accountStatus !== "active") {
+    if (isSelfProfileRead) {
+      return allow("Non-active user may read their own basic profile.");
+    }
     return deny(`Account status '${subject.accountStatus}' cannot perform '${action}'.`);
   }
 

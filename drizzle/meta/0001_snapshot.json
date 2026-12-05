@@ -971,24 +971,7 @@
           "default": false
         }
       },
-      "indexes": {
-        "user_single_superadmin_idx": {
-          "name": "user_single_superadmin_idx",
-          "columns": [
-            {
-              "expression": "role",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"user\".\"role\" = 'superadmin'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {

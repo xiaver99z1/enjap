@@ -108,13 +108,13 @@ function SetupPage() {
     <div className="mx-auto max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
       <div>
         <span className="inline-flex rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
-          Zero-Users Bootstrap
+          Superadmin Bootstrap
         </span>
         <h1 className="mt-2 text-2xl font-bold text-slate-900">
           Create Initial Superadmin
         </h1>
         <p className="mt-1 text-xs text-slate-600">
-          Available only when zero users exist in Neon and guarded by{" "}
+          Available only when no superadmin exists in Neon and guarded by{" "}
           <code className="rounded bg-slate-100 px-1 py-0.5">SUPERADMIN_SETUP_TOKEN</code>.
         </p>
       </div>

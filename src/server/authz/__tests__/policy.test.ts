@@ -83,12 +83,22 @@ describe("ABAC Policy Engine", () => {
       ).toBe(true);
     });
 
-    it("denies suspended and pending_verification users from mutating or purchasing", () => {
-      const suspended = makeSubject({ accountStatus: "suspended" });
-      const pending = makeSubject({ accountStatus: "pending_verification" });
+    it("denies suspended and pending_verification users from mutating, purchasing, or privileged reads", () => {
+      const suspendedCustomer = makeSubject({ accountStatus: "suspended" });
+      const pendingCustomer = makeSubject({ accountStatus: "pending_verification" });
+      const suspendedAdmin = makeSubject({
+        id: "admin-suspended",
+        role: "admin",
+        accountStatus: "suspended",
+      });
+      const suspendedSuperadmin = makeSubject({
+        id: "sa-suspended",
+        role: "superadmin",
+        accountStatus: "suspended",
+      });
 
       expect(
-        evaluatePolicy(suspended, "purchase", {
+        evaluatePolicy(suspendedCustomer, "purchase", {
           type: "product",
           category: "office_supplies",
           stockQty: 10,
@@ -96,11 +106,52 @@ describe("ABAC Policy Engine", () => {
       ).toBe(false);
 
       expect(
-        evaluatePolicy(pending, "create", {
+        evaluatePolicy(pendingCustomer, "create", {
           type: "prescription",
-          ownerId: pending.id,
+          ownerId: pendingCustomer.id,
         }).allowed,
       ).toBe(false);
+
+      // Suspended privileged accounts must NOT read user directory, other users, orders, or restricted metadata
+      expect(
+        evaluatePolicy(suspendedAdmin, "read", {
+          type: "user",
+          id: "directory",
+        }).allowed,
+      ).toBe(false);
+      expect(
+        evaluatePolicy(suspendedSuperadmin, "read", {
+          type: "user",
+          id: "other-user",
+        }).allowed,
+      ).toBe(false);
+      expect(
+        evaluatePolicy(suspendedAdmin, "read", {
+          type: "order",
+          ownerId: "buyer-1",
+        }).allowed,
+      ).toBe(false);
+      expect(
+        evaluatePolicy(suspendedAdmin, "read", {
+          type: "product",
+          isActive: true,
+          status: "restricted_metadata",
+        }).allowed,
+      ).toBe(false);
+
+      // Self basic profile read and public active catalog read remain allowed
+      expect(
+        evaluatePolicy(suspendedAdmin, "read", {
+          type: "user",
+          id: suspendedAdmin.id,
+        }).allowed,
+      ).toBe(true);
+      expect(
+        evaluatePolicy(suspendedAdmin, "read", {
+          type: "product",
+          isActive: true,
+        }).allowed,
+      ).toBe(true);
     });
   });
 
@@ -337,10 +388,10 @@ describe("ABAC Policy Engine", () => {
   describe("Superadmin & User Governance", () => {
     it("allows superadmin to manage catalog, inventory, and staff/admin roles without self-demotion", () => {
       const superadmin = makeSubject({ id: "sa-1", role: "superadmin" });
-      const adminWithMfa = makeSubject({
+      const admin = makeSubject({
         id: "admin-1",
         role: "admin",
-        mfaVerified: true,
+        mfaVerified: false,
       });
 
       expect(
@@ -354,6 +405,7 @@ describe("ABAC Policy Engine", () => {
         evaluatePolicy(superadmin, "update", {
           type: "user",
           id: "staff-2",
+          currentRole: "customer",
           targetRole: "admin",
         }).allowed,
       ).toBe(true);
@@ -363,6 +415,7 @@ describe("ABAC Policy Engine", () => {
         evaluatePolicy(superadmin, "update", {
           type: "user",
           id: "staff-2",
+          currentRole: "customer",
           targetRole: "superadmin",
         }).allowed,
       ).toBe(false);
@@ -372,24 +425,53 @@ describe("ABAC Policy Engine", () => {
         evaluatePolicy(superadmin, "update", {
           type: "user",
           id: "sa-1",
+          currentRole: "superadmin",
           targetRole: "customer",
         }).allowed,
       ).toBe(false);
 
-      // Admin cannot manage admin-level accounts
+      // Admin cannot manage or demote existing admin-level accounts
       expect(
-        evaluatePolicy(adminWithMfa, "update", {
+        evaluatePolicy(admin, "update", {
           type: "user",
           id: "admin-2",
+          currentRole: "admin",
           targetRole: "admin",
         }).allowed,
       ).toBe(false);
-
-      // Admin with MFA can update non-admin verification flags
       expect(
-        evaluatePolicy(adminWithMfa, "update", {
+        evaluatePolicy(admin, "update", {
+          type: "user",
+          id: "admin-2",
+          currentRole: "admin",
+          targetRole: "customer",
+        }).allowed,
+      ).toBe(false);
+
+      // Admin cannot promote anyone to admin or modify self
+      expect(
+        evaluatePolicy(admin, "update", {
           type: "user",
           id: "cust-1",
+          currentRole: "customer",
+          targetRole: "admin",
+        }).allowed,
+      ).toBe(false);
+      expect(
+        evaluatePolicy(admin, "update", {
+          type: "user",
+          id: "admin-1",
+          currentRole: "admin",
+          targetRole: "customer",
+        }).allowed,
+      ).toBe(false);
+
+      // Active email-verified admin can update non-admin verification flags & non-admin roles
+      expect(
+        evaluatePolicy(admin, "update", {
+          type: "user",
+          id: "cust-1",
+          currentRole: "customer",
           targetRole: "customer",
         }).allowed,
       ).toBe(true);

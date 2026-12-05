@@ -108,8 +108,8 @@ function HomePage() {
       {needsSetup ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <p>
-            <strong>Initial setup required:</strong> No users are registered yet.
-            Bootstrap the sole superadmin account before opening registration.
+            <strong>Initial setup required:</strong> No superadmin account is
+            registered yet. Bootstrap the sole superadmin account.
           </p>
           <Link
             to="/setup"

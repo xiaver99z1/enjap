@@ -46,6 +46,9 @@ See [`docs/auth-and-abac.md`](./docs/auth-and-abac.md) for the full policy matri
 
 ## 4. Anti-Slop & Code Quality Standards
 
+See [`docs/validation-and-forms.md`](./docs/validation-and-forms.md) for form, password UI, and input length rules.
+
+- **Use `@tanstack/react-form` + shared `zod` schemas** for all forms (`<PasswordInput />` with show/hide eye toggle is mandatory for all password/secret inputs).
 - **No speculative abstractions or dead code**: Write only what is needed for the current task.
 - **No `any`, `@ts-ignore`, or `@ts-expect-error`**: Fix types properly and validate external inputs (forms, server functions, webhooks) with a schema validator (e.g., `zod`).
 - **No silent error swallowing**: Never write empty `catch {}` blocks or return fake success responses on DB/auth failure.

@@ -1,9 +1,9 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServerFn } from "@tanstack/react-start";
 import { and, count, eq, sql } from "drizzle-orm";
-import { z } from "zod";
 import { getDb, user } from "@/db";
 import { getAuth } from "@/lib/auth";
+import { bootstrapSuperadminSchema } from "@/lib/validation/auth";
 import { AuthorizationError } from "@/server/authz/assert";
 
 function timingSafeMatch(provided: string, expected: string): boolean {
@@ -25,13 +25,6 @@ export const getSetupStatusFn = createServerFn({ method: "GET" }).handler(async 
     needsSetup: superadminCount === 0,
     setupTokenConfigured: Boolean(setupSecret && setupSecret.length >= 32),
   };
-});
-
-const bootstrapSuperadminSchema = z.object({
-  name: z.string().trim().min(2).max(120),
-  email: z.string().trim().email(),
-  password: z.string().min(12).max(128),
-  setupToken: z.string().min(32),
 });
 
 export const bootstrapSuperadminFn = createServerFn({ method: "POST" })

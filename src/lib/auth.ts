@@ -4,6 +4,8 @@ import { tanstackStartCookies } from "better-auth/tanstack-start";
 import { getDb } from "@/db";
 import * as schema from "@/db/schema";
 import { sendVerificationEmailMessage } from "./email";
+import { resolveServerBaseUrl, resolveTrustedOrigins } from "./url";
+import { FIELD_LIMITS } from "./validation/auth";
 
 function createAuth() {
   const secret = process.env.BETTER_AUTH_SECRET;
@@ -15,7 +17,8 @@ function createAuth() {
 
   return betterAuth({
     secret,
-    baseURL: process.env.BETTER_AUTH_URL ?? process.env.APP_URL ?? "http://localhost:3000",
+    baseURL: resolveServerBaseUrl(),
+    trustedOrigins: resolveTrustedOrigins(),
     database: drizzleAdapter(getDb(), {
       provider: "pg",
       schema,
@@ -23,6 +26,8 @@ function createAuth() {
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: true,
+      minPasswordLength: FIELD_LIMITS.PASSWORD_MIN,
+      maxPasswordLength: FIELD_LIMITS.PASSWORD_MAX,
     },
     emailVerification: {
       sendOnSignUp: true,

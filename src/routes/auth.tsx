@@ -1,6 +1,15 @@
+import { useForm } from "@tanstack/react-form";
 import { createFileRoute } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
+import { PasswordInput } from "@/components/ui/password-input";
+import { PasswordRequirements } from "@/components/ui/password-requirements";
 import { authClient } from "@/lib/auth-client";
+import {
+  FIELD_LIMITS,
+  extractFieldError,
+  signInFormSchema,
+  signUpFormSchema,
+} from "@/lib/validation/auth";
 
 export const Route = createFileRoute("/auth")({
   component: AuthPage,
@@ -9,72 +18,25 @@ export const Route = createFileRoute("/auth")({
 function AuthPage() {
   const { data: session, isPending, refetch } = authClient.useSession();
   const [mode, setMode] = useState<"signin" | "signup">("signin");
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
-  const [needsVerificationEmail, setNeedsVerificationEmail] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setErrorMessage(null);
-    setInfoMessage(null);
-    setNeedsVerificationEmail(false);
-    setSubmitting(true);
-
-    try {
-      if (mode === "signup") {
-        const res = await authClient.signUp.email({
-          name,
-          email,
-          password,
-        });
-        if (res.error) {
-          setErrorMessage(res.error.message ?? "Sign-up failed.");
-          return;
-        }
-        setInfoMessage(
-          "Account created. Check your email (or dev console) to verify your address before signing in.",
-        );
-        setNeedsVerificationEmail(true);
-      } else {
-        const res = await authClient.signIn.email({
-          email,
-          password,
-        });
-        if (res.error) {
-          if (res.error.status === 403) {
-            setNeedsVerificationEmail(true);
-            setErrorMessage(
-              "Please verify your email address before signing in.",
-            );
-          } else {
-            setErrorMessage(res.error.message ?? "Sign-in failed.");
-          }
-          return;
-        }
-      }
-      await refetch();
-    } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : "Authentication request failed.");
-    } finally {
-      setSubmitting(false);
-    }
-  }
+  const [verificationEmailTarget, setVerificationEmailTarget] = useState<string | null>(
+    null,
+  );
+  const [resending, setResending] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
 
   async function handleResendVerification() {
-    if (!email) {
+    if (!verificationEmailTarget) {
       setErrorMessage("Enter your email address first to resend verification.");
       return;
     }
     setErrorMessage(null);
     setInfoMessage(null);
-    setSubmitting(true);
+    setResending(true);
     try {
       const res = await authClient.sendVerificationEmail({
-        email,
+        email: verificationEmailTarget,
         callbackURL: "/auth",
       });
       if (res.error) {
@@ -87,21 +49,21 @@ function AuthPage() {
         err instanceof Error ? err.message : "Failed to resend verification email.",
       );
     } finally {
-      setSubmitting(false);
+      setResending(false);
     }
   }
 
   async function handleSignOut() {
     setErrorMessage(null);
     setInfoMessage(null);
-    setSubmitting(true);
+    setSigningOut(true);
     try {
       await authClient.signOut();
       await refetch();
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Sign-out failed.");
     } finally {
-      setSubmitting(false);
+      setSigningOut(false);
     }
   }
 
@@ -160,11 +122,11 @@ function AuthPage() {
 
         <button
           type="button"
-          disabled={submitting}
+          disabled={signingOut}
           onClick={handleSignOut}
           className="w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:opacity-50"
         >
-          {submitting ? "Signing out..." : "Sign out"}
+          {signingOut ? "Signing out..." : "Sign out"}
         </button>
       </div>
     );
@@ -201,84 +163,52 @@ function AuthPage() {
         </button>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {mode === "signup" ? (
-          <div>
-            <label htmlFor="name" className="block text-xs font-semibold text-slate-700">
-              Full name
-            </label>
-            <input
-              id="name"
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
-              placeholder="Alex Santos"
-            />
-          </div>
-        ) : null}
+      {mode === "signin" ? (
+        <SignInForm
+          onSuccess={async () => {
+            await refetch();
+          }}
+          onError={(msg, unverifiedEmail) => {
+            setErrorMessage(msg);
+            setInfoMessage(null);
+            if (unverifiedEmail) {
+              setVerificationEmailTarget(unverifiedEmail);
+            }
+          }}
+        />
+      ) : (
+        <SignUpForm
+          onSuccess={async (createdEmail) => {
+            setErrorMessage(null);
+            setInfoMessage(
+              "Account created. Check your email (or dev console) to verify your address before signing in.",
+            );
+            setVerificationEmailTarget(createdEmail);
+            await refetch();
+          }}
+          onError={(msg) => {
+            setInfoMessage(null);
+            setErrorMessage(msg);
+          }}
+        />
+      )}
 
-        <div>
-          <label htmlFor="email" className="block text-xs font-semibold text-slate-700">
-            Email
-          </label>
-          <input
-            id="email"
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
-            placeholder="you@example.com"
-          />
-        </div>
+      {infoMessage ? (
+        <p className="rounded-lg bg-emerald-50 p-3 text-xs text-emerald-800">{infoMessage}</p>
+      ) : null}
 
-        <div>
-          <label htmlFor="password" className="block text-xs font-semibold text-slate-700">
-            Password
-          </label>
-          <input
-            id="password"
-            type="password"
-            required
-            minLength={8}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
-            placeholder="At least 8 characters"
-          />
-        </div>
+      {errorMessage ? (
+        <p className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{errorMessage}</p>
+      ) : null}
 
-        {infoMessage ? (
-          <p className="rounded-lg bg-emerald-50 p-3 text-xs text-emerald-800">{infoMessage}</p>
-        ) : null}
-
-        {errorMessage ? (
-          <p className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{errorMessage}</p>
-        ) : null}
-
-        <button
-          type="submit"
-          disabled={submitting}
-          className="w-full rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
-        >
-          {submitting
-            ? "Please wait..."
-            : mode === "signup"
-              ? "Create customer account"
-              : "Sign in"}
-        </button>
-      </form>
-
-      {needsVerificationEmail ? (
+      {verificationEmailTarget ? (
         <button
           type="button"
-          disabled={submitting}
+          disabled={resending}
           onClick={handleResendVerification}
           className="w-full rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
         >
-          Resend verification email
+          {resending ? "Sending..." : "Resend verification email"}
         </button>
       ) : null}
 
@@ -288,5 +218,281 @@ function AuthPage() {
         require email verification.
       </p>
     </div>
+  );
+}
+
+function SignInForm({
+  onSuccess,
+  onError,
+}: {
+  onSuccess: () => Promise<void>;
+  onError: (message: string, unverifiedEmail?: string) => void;
+}) {
+  const form = useForm({
+    defaultValues: {
+      email: "",
+      password: "",
+    },
+    validators: {
+      onSubmit: signInFormSchema,
+    },
+    onSubmit: async ({ value }) => {
+      try {
+        const parsed = signInFormSchema.parse(value);
+        const res = await authClient.signIn.email({
+          email: parsed.email,
+          password: parsed.password,
+        });
+        if (res.error) {
+          if (res.error.status === 403) {
+            onError(
+              "Please verify your email address before signing in.",
+              parsed.email,
+            );
+          } else {
+            onError(res.error.message ?? "Sign-in failed.");
+          }
+          return;
+        }
+        await onSuccess();
+      } catch (err) {
+        onError(err instanceof Error ? err.message : "Authentication request failed.");
+      }
+    },
+  });
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    void form.handleSubmit();
+  }
+
+  return (
+    <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <form.Field name="email">
+        {(field) => {
+          const fieldError = extractFieldError(field.state.meta.errors);
+          return (
+            <div>
+              <label htmlFor="signin-email" className="block text-xs font-semibold text-slate-700">
+                Email
+              </label>
+              <input
+                id="signin-email"
+                name={field.name}
+                type="email"
+                required
+                maxLength={FIELD_LIMITS.EMAIL_MAX}
+                autoComplete="email"
+                value={field.state.value}
+                onBlur={field.handleBlur}
+                onChange={(e) => field.handleChange(e.target.value)}
+                aria-invalid={Boolean(fieldError)}
+                className={`mt-1 w-full rounded-lg border px-3 py-2 text-sm focus:outline-none ${
+                  fieldError
+                    ? "border-rose-400 focus:border-rose-600"
+                    : "border-slate-300 focus:border-emerald-600"
+                }`}
+                placeholder="you@example.com"
+              />
+              {fieldError ? (
+                <p className="mt-1 text-xs text-rose-600">{fieldError}</p>
+              ) : null}
+            </div>
+          );
+        }}
+      </form.Field>
+
+      <form.Field name="password">
+        {(field) => {
+          const fieldError = extractFieldError(field.state.meta.errors);
+          return (
+            <PasswordInput
+              id="signin-password"
+              name={field.name}
+              label="Password"
+              value={field.state.value}
+              onBlur={field.handleBlur}
+              onChange={field.handleChange}
+              maxLength={FIELD_LIMITS.PASSWORD_MAX}
+              autoComplete="current-password"
+              placeholder="Enter your password"
+              error={fieldError}
+            />
+          );
+        }}
+      </form.Field>
+
+      <form.Subscribe selector={(state) => state.isSubmitting}>
+        {(isSubmitting) => (
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="w-full rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+          >
+            {isSubmitting ? "Please wait..." : "Sign in"}
+          </button>
+        )}
+      </form.Subscribe>
+    </form>
+  );
+}
+
+function SignUpForm({
+  onSuccess,
+  onError,
+}: {
+  onSuccess: (email: string) => Promise<void>;
+  onError: (message: string) => void;
+}) {
+  const form = useForm({
+    defaultValues: {
+      name: "",
+      email: "",
+      password: "",
+    },
+    validators: {
+      onSubmit: signUpFormSchema,
+    },
+    onSubmit: async ({ value }) => {
+      try {
+        const parsed = signUpFormSchema.parse(value);
+        const res = await authClient.signUp.email({
+          name: parsed.name,
+          email: parsed.email,
+          password: parsed.password,
+        });
+        if (res.error) {
+          onError(res.error.message ?? "Sign-up failed.");
+          return;
+        }
+        await onSuccess(parsed.email);
+      } catch (err) {
+        onError(err instanceof Error ? err.message : "Sign-up request failed.");
+      }
+    },
+  });
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    void form.handleSubmit();
+  }
+
+  return (
+    <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <form.Field name="name">
+        {(field) => {
+          const fieldError = extractFieldError(field.state.meta.errors);
+          return (
+            <div>
+              <div className="flex items-center justify-between">
+                <label htmlFor="signup-name" className="block text-xs font-semibold text-slate-700">
+                  Full name
+                </label>
+                <span className="text-[11px] text-slate-400">
+                  {field.state.value.length}/{FIELD_LIMITS.NAME_MAX}
+                </span>
+              </div>
+              <input
+                id="signup-name"
+                name={field.name}
+                type="text"
+                required
+                maxLength={FIELD_LIMITS.NAME_MAX}
+                autoComplete="name"
+                value={field.state.value}
+                onBlur={field.handleBlur}
+                onChange={(e) => field.handleChange(e.target.value)}
+                aria-invalid={Boolean(fieldError)}
+                className={`mt-1 w-full rounded-lg border px-3 py-2 text-sm focus:outline-none ${
+                  fieldError
+                    ? "border-rose-400 focus:border-rose-600"
+                    : "border-slate-300 focus:border-emerald-600"
+                }`}
+                placeholder="Alex Santos"
+              />
+              {fieldError ? (
+                <p className="mt-1 text-xs text-rose-600">{fieldError}</p>
+              ) : null}
+            </div>
+          );
+        }}
+      </form.Field>
+
+      <form.Field name="email">
+        {(field) => {
+          const fieldError = extractFieldError(field.state.meta.errors);
+          return (
+            <div>
+              <div className="flex items-center justify-between">
+                <label htmlFor="signup-email" className="block text-xs font-semibold text-slate-700">
+                  Email
+                </label>
+                <span className="text-[11px] text-slate-400">
+                  {field.state.value.length}/{FIELD_LIMITS.EMAIL_MAX}
+                </span>
+              </div>
+              <input
+                id="signup-email"
+                name={field.name}
+                type="email"
+                required
+                maxLength={FIELD_LIMITS.EMAIL_MAX}
+                autoComplete="email"
+                value={field.state.value}
+                onBlur={field.handleBlur}
+                onChange={(e) => field.handleChange(e.target.value)}
+                aria-invalid={Boolean(fieldError)}
+                className={`mt-1 w-full rounded-lg border px-3 py-2 text-sm focus:outline-none ${
+                  fieldError
+                    ? "border-rose-400 focus:border-rose-600"
+                    : "border-slate-300 focus:border-emerald-600"
+                }`}
+                placeholder="you@example.com"
+              />
+              {fieldError ? (
+                <p className="mt-1 text-xs text-rose-600">{fieldError}</p>
+              ) : null}
+            </div>
+          );
+        }}
+      </form.Field>
+
+      <form.Field name="password">
+        {(field) => {
+          const fieldError = extractFieldError(field.state.meta.errors);
+          return (
+            <div>
+              <PasswordInput
+                id="signup-password"
+                name={field.name}
+                label={`Password (${FIELD_LIMITS.PASSWORD_MIN}–${FIELD_LIMITS.PASSWORD_MAX} characters)`}
+                value={field.state.value}
+                onBlur={field.handleBlur}
+                onChange={field.handleChange}
+                maxLength={FIELD_LIMITS.PASSWORD_MAX}
+                autoComplete="new-password"
+                placeholder="Create a strong password"
+                error={fieldError}
+              />
+              <PasswordRequirements password={field.state.value} />
+            </div>
+          );
+        }}
+      </form.Field>
+
+      <form.Subscribe selector={(state) => state.isSubmitting}>
+        {(isSubmitting) => (
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="w-full rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+          >
+            {isSubmitting ? "Creating account..." : "Create customer account"}
+          </button>
+        )}
+      </form.Subscribe>
+    </form>
   );
 }

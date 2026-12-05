@@ -1,0 +1,41 @@
+{
+  "name": "enjap",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite dev",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:push": "drizzle-kit push"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
+    "@tanstack/react-router": "^1.170.46",
+    "@tanstack/react-start": "^1.170.0",
+    "better-auth": "^1.7.29",
+    "drizzle-orm": "^0.45.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "dotenv": "^16.5.0",
+    "drizzle-kit": "^0.31.11",
+    "nitro": "^3.0.261103-rc",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.8.3",
+    "vite": "^8.4.1",
+    "vite-tsconfig-paths": "^6.1.1",
+    "vitest": "^5.1.2"
+  }
+}

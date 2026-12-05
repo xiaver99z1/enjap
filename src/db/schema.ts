@@ -1,0 +1,250 @@
+import {
+  boolean,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+export const userRoleEnum = pgEnum("user_role", [
+  "customer",
+  "pharmacist",
+  "inventory_manager",
+  "support",
+  "admin",
+]);
+
+export const accountStatusEnum = pgEnum("account_status", [
+  "active",
+  "suspended",
+  "pending_verification",
+]);
+
+export const productCategoryEnum = pgEnum("product_category", [
+  "medicine",
+  "office_supplies",
+  "food",
+]);
+
+export const storageRequirementEnum = pgEnum("storage_requirement", [
+  "ambient",
+  "chilled",
+  "frozen",
+]);
+
+export const prescriptionStatusEnum = pgEnum("prescription_status", [
+  "pending",
+  "approved",
+  "rejected",
+  "expired",
+]);
+
+export const orderStatusEnum = pgEnum("order_status", [
+  "pending",
+  "paid",
+  "fulfilled",
+  "cancelled",
+  "refunded",
+]);
+
+// --- Better Auth Core Tables + ABAC Additional Fields ---
+
+export const user = pgTable("user", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  emailVerified: boolean("email_verified").default(false).notNull(),
+  image: text("image"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull(),
+  role: userRoleEnum("role").default("customer").notNull(),
+  accountStatus: accountStatusEnum("account_status").default("active").notNull(),
+  ageVerified: boolean("age_verified").default(false).notNull(),
+  pharmacistLicenseId: text("pharmacist_license_id"),
+  pharmacistLicenseVerified: boolean("pharmacist_license_verified")
+    .default(false)
+    .notNull(),
+});
+
+export const session = pgTable("session", {
+  id: text("id").primaryKey(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  token: text("token").notNull().unique(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull(),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+});
+
+export const account = pgTable("account", {
+  id: text("id").primaryKey(),
+  accountId: text("account_id").notNull(),
+  providerId: text("provider_id").notNull(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  accessToken: text("access_token"),
+  refreshToken: text("refresh_token"),
+  idToken: text("id_token"),
+  accessTokenExpiresAt: timestamp("access_token_expires_at", { withTimezone: true }),
+  refreshTokenExpiresAt: timestamp("refresh_token_expires_at", { withTimezone: true }),
+  scope: text("scope"),
+  password: text("password"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull(),
+});
+
+export const verification = pgTable("verification", {
+  id: text("id").primaryKey(),
+  identifier: text("identifier").notNull(),
+  value: text("value").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull(),
+});
+
+// --- Catalog & Multi-Vertical Product Detail Tables ---
+
+export const products = pgTable("products", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  description: text("description").notNull(),
+  category: productCategoryEnum("category").notNull(),
+  priceCents: integer("price_cents").notNull(),
+  stockQty: integer("stock_qty").default(0).notNull(),
+  isActive: boolean("is_active").default(true).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull(),
+});
+
+export const medicineDetails = pgTable("medicine_details", {
+  productId: uuid("product_id")
+    .primaryKey()
+    .references(() => products.id, { onDelete: "cascade" }),
+  requiresPrescription: boolean("requires_prescription").default(false).notNull(),
+  ageRestricted: boolean("age_restricted").default(false).notNull(),
+  minAge: integer("min_age"),
+  activeIngredient: text("active_ingredient").notNull(),
+  dosageForm: text("dosage_form").notNull(),
+  strength: text("strength").notNull(),
+  expiryDate: timestamp("expiry_date", { withTimezone: true }).notNull(),
+  controlledSchedule: text("controlled_schedule"),
+});
+
+export const foodDetails = pgTable("food_details", {
+  productId: uuid("product_id")
+    .primaryKey()
+    .references(() => products.id, { onDelete: "cascade" }),
+  perishable: boolean("perishable").default(false).notNull(),
+  expiryDate: timestamp("expiry_date", { withTimezone: true }).notNull(),
+  allergens: text("allergens").array().default([]).notNull(),
+  storageRequirement: storageRequirementEnum("storage_requirement")
+    .default("ambient")
+    .notNull(),
+  shippingZones: text("shipping_zones").array().default(["PH", "US", "SG"]).notNull(),
+  nutritionFacts: jsonb("nutrition_facts").$type<Record<string, string | number>>(),
+});
+
+export const officeSupplyDetails = pgTable("office_supply_details", {
+  productId: uuid("product_id")
+    .primaryKey()
+    .references(() => products.id, { onDelete: "cascade" }),
+  sku: text("sku").notNull().unique(),
+  brand: text("brand").notNull(),
+  unitPackSize: integer("unit_pack_size").default(1).notNull(),
+  bulkEligible: boolean("bulk_eligible").default(false).notNull(),
+  minBulkQty: integer("min_bulk_qty"),
+  departmentEligible: boolean("department_eligible").default(true).notNull(),
+});
+
+// --- Prescriptions, Cart & Orders ---
+
+export const prescriptions = pgTable("prescriptions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  documentKey: text("document_key").notNull(),
+  status: prescriptionStatusEnum("status").default("pending").notNull(),
+  reviewedBy: text("reviewed_by").references(() => user.id, { onDelete: "set null" }),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const cartItems = pgTable(
+  "cart_items",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    quantity: integer("quantity").default(1).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [uniqueIndex("cart_items_user_product_idx").on(table.userId, table.productId)],
+);
+
+export const orders = pgTable("orders", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "restrict" }),
+  status: orderStatusEnum("status").default("pending").notNull(),
+  shippingCountry: text("shipping_country").notNull(),
+  totalCents: integer("total_cents").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull(),
+});
+
+export const orderItems = pgTable("order_items", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  orderId: uuid("order_id")
+    .notNull()
+    .references(() => orders.id, { onDelete: "cascade" }),
+  productId: uuid("product_id")
+    .notNull()
+    .references(() => products.id, { onDelete: "restrict" }),
+  category: productCategoryEnum("category").notNull(),
+  quantity: integer("quantity").notNull(),
+  unitPriceCents: integer("unit_price_cents").notNull(),
+  prescriptionId: uuid("prescription_id").references(() => prescriptions.id, {
+    onDelete: "set null",
+  }),
+});
+
+export type UserRecord = typeof user.$inferSelect;
+export type ProductRecord = typeof products.$inferSelect;

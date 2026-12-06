@@ -19,12 +19,20 @@ function AdminDashboardPage() {
   const { subject } = Route.useLoaderData();
   const navigate = useNavigate();
   const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
 
   async function handleSignOut() {
+    setSignOutError(null);
     setSigningOut(true);
     try {
-      await authClient.signOut();
+      const res = await authClient.signOut();
+      if (res?.error) {
+        setSignOutError(res.error.message ?? "Sign-out failed.");
+        return;
+      }
       await navigate({ to: "/admin/login" });
+    } catch (err) {
+      setSignOutError(err instanceof Error ? err.message : "Sign-out failed.");
     } finally {
       setSigningOut(false);
     }
@@ -56,6 +64,12 @@ function AdminDashboardPage() {
           {signingOut ? "Signing out..." : "Sign out"}
         </button>
       </div>
+
+      {signOutError ? (
+        <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+          {signOutError}
+        </p>
+      ) : null}
 
       <div className="grid gap-4 md:grid-cols-2">
         {subject.role === "superadmin" ? (

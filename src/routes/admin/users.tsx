@@ -109,7 +109,7 @@ function AdminUsersPage() {
               <UserGovernanceEditor
                 target={u}
                 onSaved={async () => {
-                  setEditingUserId(null);
+                  setEditingUserId((prev) => (prev === u.id ? null : prev));
                   await router.invalidate();
                 }}
               />

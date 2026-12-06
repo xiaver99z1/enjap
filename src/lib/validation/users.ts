@@ -48,17 +48,25 @@ export const updateUserGovernanceSchema = z
     { message: "At least one governance field must be provided." },
   );
 
-export const userGovernanceFormSchema = z.object({
-  role: z.enum(ASSIGNABLE_ROLES),
-  accountStatus: z.enum(ACCOUNT_STATUSES),
-  ageVerified: z.boolean(),
-  pharmacistLicenseId: z
-    .string()
-    .trim()
-    .max(USER_GOVERNANCE_LIMITS.LICENSE_ID_MAX)
-    .refine(
-      (val) => val.length === 0 || val.length >= USER_GOVERNANCE_LIMITS.LICENSE_ID_MIN,
-      `License ID must be at least ${USER_GOVERNANCE_LIMITS.LICENSE_ID_MIN} characters when provided.`,
-    ),
-  pharmacistLicenseVerified: z.boolean(),
-});
+export const userGovernanceFormSchema = z
+  .object({
+    role: z.enum(ASSIGNABLE_ROLES),
+    accountStatus: z.enum(ACCOUNT_STATUSES),
+    ageVerified: z.boolean(),
+    pharmacistLicenseId: z
+      .string()
+      .trim()
+      .max(USER_GOVERNANCE_LIMITS.LICENSE_ID_MAX)
+      .refine(
+        (val) => val.length === 0 || val.length >= USER_GOVERNANCE_LIMITS.LICENSE_ID_MIN,
+        `License ID must be at least ${USER_GOVERNANCE_LIMITS.LICENSE_ID_MIN} characters when provided.`,
+      ),
+    pharmacistLicenseVerified: z.boolean(),
+  })
+  .refine(
+    (value) => !value.pharmacistLicenseVerified || value.pharmacistLicenseId.length > 0,
+    {
+      message: "Enter a pharmacist license ID before verifying the license.",
+      path: ["pharmacistLicenseId"],
+    },
+  );

@@ -8,6 +8,7 @@ import {
   passwordSchema,
   setupTokenSchema,
 } from "../validation/auth";
+import { userGovernanceFormSchema } from "../validation/users";
 
 describe("normalizeAppBaseUrl", () => {
   it("adds https:// to bare production hostnames like enjap.vercel.app", () => {
@@ -63,5 +64,27 @@ describe("Auth & Setup Field Validation Schemas", () => {
     expect(setupTokenSchema.safeParse("short-token").success).toBe(false);
     expect(setupTokenSchema.safeParse("x".repeat(257)).success).toBe(false);
     expect(setupTokenSchema.safeParse("x".repeat(32)).success).toBe(true);
+  });
+
+  it("requires a pharmacist license ID when marking pharmacistLicenseVerified true", () => {
+    expect(
+      userGovernanceFormSchema.safeParse({
+        role: "pharmacist",
+        accountStatus: "active",
+        ageVerified: false,
+        pharmacistLicenseId: "",
+        pharmacistLicenseVerified: true,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      userGovernanceFormSchema.safeParse({
+        role: "pharmacist",
+        accountStatus: "active",
+        ageVerified: false,
+        pharmacistLicenseId: "PRC-12345",
+        pharmacistLicenseVerified: true,
+      }).success,
+    ).toBe(true);
   });
 });

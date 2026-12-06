@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, isNotNull, ne } from "drizzle-orm";
 import { getDb, user } from "@/db";
 import { updateUserGovernanceSchema } from "@/lib/validation/users";
 import { AuthorizationError, assertAuthorized } from "@/server/authz/assert";
@@ -45,6 +45,7 @@ export const updateUserGovernanceFn = createServerFn({ method: "POST" })
         id: user.id,
         role: user.role,
         pharmacistLicenseId: user.pharmacistLicenseId,
+        pharmacistLicenseVerified: user.pharmacistLicenseVerified,
       })
       .from(user)
       .where(eq(user.id, data.userId))
@@ -67,7 +68,14 @@ export const updateUserGovernanceFn = createServerFn({ method: "POST" })
 
     const effectiveLicenseId =
       normalizedLicenseId !== undefined ? normalizedLicenseId : target.pharmacistLicenseId;
-    if (data.pharmacistLicenseVerified === true && !effectiveLicenseId) {
+    const effectiveLicenseVerified =
+      data.pharmacistLicenseVerified !== undefined
+        ? data.pharmacistLicenseVerified
+        : normalizedLicenseId === null
+          ? false
+          : target.pharmacistLicenseVerified;
+
+    if (effectiveLicenseVerified === true && !effectiveLicenseId) {
       throw new AuthorizationError(
         403,
         "A pharmacist license ID is required before marking a pharmacist license as verified.",
@@ -87,15 +95,24 @@ export const updateUserGovernanceFn = createServerFn({ method: "POST" })
     }
     if (normalizedLicenseId !== undefined) {
       patch.pharmacistLicenseId = normalizedLicenseId;
+      // Clearing a license ID automatically revokes license verification so no unnumbered verified pharmacist remains.
+      if (normalizedLicenseId === null && data.pharmacistLicenseVerified === undefined) {
+        patch.pharmacistLicenseVerified = false;
+      }
     }
     if (data.pharmacistLicenseVerified !== undefined) {
       patch.pharmacistLicenseVerified = data.pharmacistLicenseVerified;
     }
 
+    const whereConditions = [eq(user.id, target.id), ne(user.role, "superadmin")];
+    if (effectiveLicenseVerified === true && normalizedLicenseId === undefined) {
+      whereConditions.push(isNotNull(user.pharmacistLicenseId));
+    }
+
     const [updated] = await db
       .update(user)
       .set(patch)
-      .where(and(eq(user.id, target.id), ne(user.role, "superadmin")))
+      .where(and(...whereConditions))
       .returning({
         id: user.id,
         email: user.email,

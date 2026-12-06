@@ -35,13 +35,13 @@ export const listUsersFn = createServerFn({ method: "GET" }).handler(async () =>
 
 const updateUserGovernanceSchema = z
   .object({
-    userId: z.string().min(1),
+    userId: z.string().trim().min(1).max(128),
     role: z
       .enum(["customer", "pharmacist", "inventory_manager", "support", "admin"])
       .optional(),
     accountStatus: z.enum(["active", "suspended", "pending_verification"]).optional(),
     ageVerified: z.boolean().optional(),
-    pharmacistLicenseId: z.string().max(120).nullable().optional(),
+    pharmacistLicenseId: z.string().trim().min(3).max(120).nullable().optional(),
     pharmacistLicenseVerified: z.boolean().optional(),
   })
   .refine(

@@ -356,14 +356,10 @@ function evaluateUserPolicy(
   const targetId = resource.ownerId ?? resource.id;
 
   if (action === "read") {
-    if (
-      targetId === subject.id ||
-      isAdminOrSuperadmin(subject.role) ||
-      subject.role === "support"
-    ) {
-      return allow("User profile readable by self, support, admin, or superadmin.");
+    if (targetId === subject.id || subject.role === "superadmin") {
+      return allow("User profile readable by self or superadmin.");
     }
-    return deny("Not authorized to read another user's profile.");
+    return deny("Only superadmin may read other users or the user directory.");
   }
 
   if (action === "update") {
@@ -371,24 +367,15 @@ function evaluateUserPolicy(
       return deny("Cannot assign or modify superadmin via user governance updates.");
     }
 
-    if (subject.role === "superadmin") {
-      if (targetId && targetId === subject.id) {
-        return deny("Superadmin cannot self-demote or suspend the sole superadmin account.");
-      }
-      return allow("Active email-verified superadmin may manage user roles and verification flags.");
+    if (subject.role !== "superadmin") {
+      return deny("Only an active, email-verified superadmin may manage users and assign ABAC roles.");
     }
 
-    if (subject.role === "admin") {
-      if (targetId && targetId === subject.id) {
-        return deny("Admins cannot modify their own privileged governance attributes.");
-      }
-      if (resource.currentRole === "admin" || resource.targetRole === "admin") {
-        return deny("Only superadmin may manage or assign admin-level accounts.");
-      }
-      return allow("Active email-verified admin may manage non-admin user attributes.");
+    if (targetId && targetId === subject.id) {
+      return deny("Superadmin cannot self-demote or suspend the sole superadmin account.");
     }
 
-    return deny("Only active superadmin or admin may update user governance attributes.");
+    return allow("Active email-verified superadmin may assign user roles and ABAC attributes.");
   }
 
   return deny(`Unsupported user action '${action}'.`);

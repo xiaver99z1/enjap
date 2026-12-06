@@ -1,8 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { and, desc, eq, ne } from "drizzle-orm";
-import { z } from "zod";
 import { getDb, user } from "@/db";
+import { updateUserGovernanceSchema } from "@/lib/validation/users";
 import { AuthorizationError, assertAuthorized } from "@/server/authz/assert";
 import { getSessionSubject } from "@/server/authz/session";
 
@@ -33,27 +33,6 @@ export const listUsersFn = createServerFn({ method: "GET" }).handler(async () =>
     .orderBy(desc(user.createdAt));
 });
 
-const updateUserGovernanceSchema = z
-  .object({
-    userId: z.string().trim().min(1).max(128),
-    role: z
-      .enum(["customer", "pharmacist", "inventory_manager", "support", "admin"])
-      .optional(),
-    accountStatus: z.enum(["active", "suspended", "pending_verification"]).optional(),
-    ageVerified: z.boolean().optional(),
-    pharmacistLicenseId: z.string().trim().min(3).max(120).nullable().optional(),
-    pharmacistLicenseVerified: z.boolean().optional(),
-  })
-  .refine(
-    (value) =>
-      value.role !== undefined ||
-      value.accountStatus !== undefined ||
-      value.ageVerified !== undefined ||
-      value.pharmacistLicenseId !== undefined ||
-      value.pharmacistLicenseVerified !== undefined,
-    { message: "At least one governance field must be provided." },
-  );
-
 export const updateUserGovernanceFn = createServerFn({ method: "POST" })
   .validator((input: unknown) => updateUserGovernanceSchema.parse(input))
   .handler(async ({ data }) => {
@@ -65,6 +44,7 @@ export const updateUserGovernanceFn = createServerFn({ method: "POST" })
       .select({
         id: user.id,
         role: user.role,
+        pharmacistLicenseId: user.pharmacistLicenseId,
       })
       .from(user)
       .where(eq(user.id, data.userId))
@@ -82,6 +62,18 @@ export const updateUserGovernanceFn = createServerFn({ method: "POST" })
       targetRole: data.role ?? target.role,
     });
 
+    const normalizedLicenseId =
+      data.pharmacistLicenseId === "" ? null : data.pharmacistLicenseId;
+
+    const effectiveLicenseId =
+      normalizedLicenseId !== undefined ? normalizedLicenseId : target.pharmacistLicenseId;
+    if (data.pharmacistLicenseVerified === true && !effectiveLicenseId) {
+      throw new AuthorizationError(
+        403,
+        "A pharmacist license ID is required before marking a pharmacist license as verified.",
+      );
+    }
+
     // Partial update: only touch fields explicitly provided so concurrent edits do not overwrite each other.
     const patch: Partial<typeof user.$inferInsert> = {};
     if (data.role !== undefined) {
@@ -93,8 +85,8 @@ export const updateUserGovernanceFn = createServerFn({ method: "POST" })
     if (data.ageVerified !== undefined) {
       patch.ageVerified = data.ageVerified;
     }
-    if (data.pharmacistLicenseId !== undefined) {
-      patch.pharmacistLicenseId = data.pharmacistLicenseId;
+    if (normalizedLicenseId !== undefined) {
+      patch.pharmacistLicenseId = normalizedLicenseId;
     }
     if (data.pharmacistLicenseVerified !== undefined) {
       patch.pharmacistLicenseVerified = data.pharmacistLicenseVerified;
@@ -110,6 +102,7 @@ export const updateUserGovernanceFn = createServerFn({ method: "POST" })
         role: user.role,
         accountStatus: user.accountStatus,
         ageVerified: user.ageVerified,
+        pharmacistLicenseId: user.pharmacistLicenseId,
         pharmacistLicenseVerified: user.pharmacistLicenseVerified,
       });
 

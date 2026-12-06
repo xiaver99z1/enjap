@@ -386,18 +386,23 @@ describe("ABAC Policy Engine", () => {
   });
 
   describe("Superadmin & User Governance", () => {
-    it("allows superadmin to manage catalog, inventory, and staff/admin roles without self-demotion", () => {
+    it("allows only superadmin to read user directory and assign ABAC roles/attributes", () => {
       const superadmin = makeSubject({ id: "sa-1", role: "superadmin" });
-      const admin = makeSubject({
-        id: "admin-1",
-        role: "admin",
-        mfaVerified: false,
-      });
+      const admin = makeSubject({ id: "admin-1", role: "admin" });
+      const support = makeSubject({ id: "support-1", role: "support" });
 
       expect(
         evaluatePolicy(superadmin, "create", {
           type: "product",
           category: "medicine",
+        }).allowed,
+      ).toBe(true);
+
+      // Superadmin can read directory and assign roles/ABAC attributes
+      expect(
+        evaluatePolicy(superadmin, "read", {
+          type: "user",
+          id: "directory",
         }).allowed,
       ).toBe(true);
 
@@ -407,6 +412,15 @@ describe("ABAC Policy Engine", () => {
           id: "staff-2",
           currentRole: "customer",
           targetRole: "admin",
+        }).allowed,
+      ).toBe(true);
+
+      expect(
+        evaluatePolicy(superadmin, "update", {
+          type: "user",
+          id: "pharm-1",
+          currentRole: "customer",
+          targetRole: "pharmacist",
         }).allowed,
       ).toBe(true);
 
@@ -430,49 +444,35 @@ describe("ABAC Policy Engine", () => {
         }).allowed,
       ).toBe(false);
 
-      // Admin cannot manage or demote existing admin-level accounts
+      // Admin and support are denied user directory read & user updates
       expect(
-        evaluatePolicy(admin, "update", {
+        evaluatePolicy(admin, "read", {
           type: "user",
-          id: "admin-2",
-          currentRole: "admin",
-          targetRole: "admin",
-        }).allowed,
-      ).toBe(false);
-      expect(
-        evaluatePolicy(admin, "update", {
-          type: "user",
-          id: "admin-2",
-          currentRole: "admin",
-          targetRole: "customer",
+          id: "directory",
         }).allowed,
       ).toBe(false);
 
-      // Admin cannot promote anyone to admin or modify self
+      expect(
+        evaluatePolicy(support, "read", {
+          type: "user",
+          id: "cust-1",
+        }).allowed,
+      ).toBe(false);
+
       expect(
         evaluatePolicy(admin, "update", {
           type: "user",
           id: "cust-1",
           currentRole: "customer",
-          targetRole: "admin",
+          targetRole: "pharmacist",
         }).allowed,
       ).toBe(false);
+
+      // Non-superadmin users can still read their own profile
       expect(
-        evaluatePolicy(admin, "update", {
+        evaluatePolicy(admin, "read", {
           type: "user",
           id: "admin-1",
-          currentRole: "admin",
-          targetRole: "customer",
-        }).allowed,
-      ).toBe(false);
-
-      // Active email-verified admin can update non-admin verification flags & non-admin roles
-      expect(
-        evaluatePolicy(admin, "update", {
-          type: "user",
-          id: "cust-1",
-          currentRole: "customer",
-          targetRole: "customer",
         }).allowed,
       ).toBe(true);
     });

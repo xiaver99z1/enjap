@@ -60,7 +60,12 @@ function RootComponent() {
         </main>
 
         <footer className="border-t border-slate-200 bg-white py-5 text-center text-xs text-slate-500">
-          Enjap Platform · TanStack Start · Neon Postgres · Better Auth + ABAC
+          <span>
+            Enjap Platform · TanStack Start · Neon Postgres · Better Auth + ABAC ·{" "}
+          </span>
+          <Link to="/admin/login" className="font-medium text-slate-600 hover:underline">
+            Admin Portal
+          </Link>
         </footer>
       </div>
     </RootDocument>

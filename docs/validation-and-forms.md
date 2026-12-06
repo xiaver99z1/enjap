@@ -29,4 +29,5 @@ All AI coding agents and contributors working on Enjap MUST follow these form, p
 ## 4. Base URL & `/setup` Route Rules
 
 - Always set `BETTER_AUTH_URL`, `APP_URL`, and `VITE_APP_URL` with an explicit `https://` scheme in production (e.g., `https://enjap.vercel.app`). [`src/lib/url.ts`](../src/lib/url.ts) normalizes host-only values (`VERCEL_URL` / bare hostnames) as a safety net.
-- `/setup` MUST redirect away (`beforeLoad` → `/auth`) whenever a `superadmin` already exists in the database, and `bootstrapSuperadminFn` enforces the same lock server-side.
+- `/admin/setup` MUST redirect away (`beforeLoad` → `/admin/login`) whenever a `superadmin` already exists in the database, and `bootstrapSuperadminFn` enforces the same lock server-side.
+- `/admin/login` is the dedicated portal login for staff/admin/superadmin accounts; `/admin/users` is exclusive to `superadmin`.

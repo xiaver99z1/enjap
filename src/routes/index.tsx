@@ -112,7 +112,7 @@ function HomePage() {
             registered yet. Bootstrap the sole superadmin account.
           </p>
           <Link
-            to="/setup"
+            to="/admin/setup"
             className="rounded-lg bg-amber-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800"
           >
             Run Superadmin Setup

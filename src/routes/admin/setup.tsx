@@ -10,7 +10,7 @@ import {
 } from "@/lib/validation/auth";
 import { bootstrapSuperadminFn, getSetupStatusFn } from "@/server/functions/setup";
 
-export const Route = createFileRoute("/setup")({
+export const Route = createFileRoute("/admin/setup")({
   beforeLoad: async () => {
     let status: { needsSetup: boolean; setupTokenConfigured: boolean } | null = null;
     let error: string | null = null;
@@ -25,7 +25,7 @@ export const Route = createFileRoute("/setup")({
     }
 
     if (status && !status.needsSetup) {
-      throw redirect({ to: "/auth" });
+      throw redirect({ to: "/admin/login" });
     }
 
     return { status, error };
@@ -34,10 +34,10 @@ export const Route = createFileRoute("/setup")({
     status: context.status,
     error: context.error,
   }),
-  component: SetupPage,
+  component: AdminSetupPage,
 });
 
-function SetupPage() {
+function AdminSetupPage() {
   const { status, error } = Route.useLoaderData();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [completedEmail, setCompletedEmail] = useState<string | null>(null);
@@ -91,16 +91,16 @@ function SetupPage() {
         <h1 className="text-xl font-bold text-slate-900">Verify your email to sign in</h1>
         <p className="text-sm text-slate-600">
           Superadmin account <strong>{completedEmail}</strong> was created and{" "}
-          <code className="rounded bg-slate-100 px-1 py-0.5 text-xs">/setup</code> is
-          now permanently locked. Open the verification link sent to your inbox (or
+          <code className="rounded bg-slate-100 px-1 py-0.5 text-xs">/admin/setup</code>{" "}
+          is now permanently locked. Open the verification link sent to your inbox (or
           logged in the dev server console if no SMTP/Resend transport is configured)
           before signing in.
         </p>
         <Link
-          to="/auth"
+          to="/admin/login"
           className="inline-flex rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
         >
-          Go to Sign In
+          Go to Admin Login
         </Link>
       </div>
     );

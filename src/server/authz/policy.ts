@@ -3,7 +3,8 @@ export type Role =
   | "pharmacist"
   | "inventory_manager"
   | "support"
-  | "admin";
+  | "admin"
+  | "superadmin";
 
 export type AccountStatus = "active" | "suspended" | "pending_verification";
 
@@ -31,6 +32,7 @@ export interface Subject {
   id: string;
   role: Role;
   accountStatus: AccountStatus;
+  emailVerified: boolean;
   ageVerified: boolean;
   pharmacistLicenseVerified: boolean;
   mfaVerified?: boolean;
@@ -40,6 +42,8 @@ export interface Resource {
   type: ResourceType;
   id?: string;
   ownerId?: string;
+  currentRole?: Role;
+  targetRole?: Role;
   category?: ProductCategory;
   requiresPrescription?: boolean;
   ageRestricted?: boolean;
@@ -66,16 +70,6 @@ export interface PolicyDecision {
 
 export const DEFAULT_PERISHABLE_COUNTRIES = ["PH", "US", "SG"] as const;
 
-const MUTATING_OR_PURCHASING_ACTIONS = new Set<Action>([
-  "create",
-  "update",
-  "delete",
-  "purchase",
-  "approve_prescription",
-  "fulfill",
-  "refund",
-]);
-
 function allow(reason: string): PolicyDecision {
   return { allowed: true, reason };
 }
@@ -84,8 +78,12 @@ function deny(reason: string): PolicyDecision {
   return { allowed: false, reason };
 }
 
+function isAdminOrSuperadmin(role: Role): boolean {
+  return role === "admin" || role === "superadmin";
+}
+
 function isStaffCatalogReader(role: Role): boolean {
-  return role === "pharmacist" || role === "inventory_manager" || role === "admin";
+  return role === "pharmacist" || role === "inventory_manager" || isAdminOrSuperadmin(role);
 }
 
 function evaluatePurchaseRules(
@@ -157,16 +155,26 @@ function evaluateProductPolicy(
 ): PolicyDecision {
   if (action === "read") {
     if (resource.isActive === false) {
-      if (subject && isStaffCatalogReader(subject.role)) {
-        return allow("Catalog staff may read inactive products.");
+      if (
+        subject &&
+        subject.emailVerified &&
+        subject.accountStatus === "active" &&
+        isStaffCatalogReader(subject.role)
+      ) {
+        return allow("Active catalog staff may read inactive products.");
       }
       return deny("Inactive products are not publicly readable.");
     }
     if (resource.status === "restricted_metadata") {
-      if (subject && isStaffCatalogReader(subject.role)) {
-        return allow("Catalog staff may read restricted product metadata.");
+      if (
+        subject &&
+        subject.emailVerified &&
+        subject.accountStatus === "active" &&
+        isStaffCatalogReader(subject.role)
+      ) {
+        return allow("Active catalog staff may read restricted product metadata.");
       }
-      return deny("Restricted product metadata is visible only to authorized staff.");
+      return deny("Restricted product metadata is visible only to active authorized staff.");
     }
     return allow("Active catalog product is publicly readable.");
   }
@@ -179,17 +187,17 @@ function evaluateProductPolicy(
     if (resource.category === "medicine") {
       if (
         (subject.role === "pharmacist" && subject.pharmacistLicenseVerified) ||
-        subject.role === "admin"
+        isAdminOrSuperadmin(subject.role)
       ) {
-        return allow("Verified pharmacist or admin may manage medicine catalog items.");
+        return allow("Verified pharmacist, admin, or superadmin may manage medicine catalog items.");
       }
-      return deny("Only a verified pharmacist or admin may manage medicine products.");
+      return deny("Only a verified pharmacist, admin, or superadmin may manage medicine products.");
     }
     if (resource.category === "office_supplies" || resource.category === "food") {
-      if (subject.role === "inventory_manager" || subject.role === "admin") {
-        return allow("Inventory manager or admin may manage office supplies and food products.");
+      if (subject.role === "inventory_manager" || isAdminOrSuperadmin(subject.role)) {
+        return allow("Inventory manager, admin, or superadmin may manage office supplies and food.");
       }
-      return deny("Only an inventory manager or admin may manage office supplies or food.");
+      return deny("Only an inventory manager, admin, or superadmin may manage office supplies or food.");
     }
     return deny("Product category is required for catalog create/update.");
   }
@@ -197,7 +205,7 @@ function evaluateProductPolicy(
   if (action === "delete") {
     if (resource.status === "soft_archive") {
       if (
-        subject.role === "admin" ||
+        isAdminOrSuperadmin(subject.role) ||
         subject.role === "inventory_manager" ||
         (resource.category === "medicine" &&
           subject.role === "pharmacist" &&
@@ -208,7 +216,7 @@ function evaluateProductPolicy(
       return deny("Insufficient permissions to archive product.");
     }
 
-    if (subject.role !== "admin") {
+    if (!isAdminOrSuperadmin(subject.role)) {
       return deny("Hard deletion is restricted to administrators.");
     }
     if (subject.mfaVerified !== true) {
@@ -217,7 +225,7 @@ function evaluateProductPolicy(
     if (resource.hasOrderHistory === true) {
       return deny("Products with existing order history cannot be hard-deleted.");
     }
-    return allow("MFA-verified admin may hard-delete product with no order history.");
+    return allow("MFA-verified admin/superadmin may hard-delete product with no order history.");
   }
 
   return deny(`Unsupported product action '${action}'.`);
@@ -232,9 +240,9 @@ function evaluatePrescriptionPolicy(
     if (
       resource.ownerId === subject.id ||
       (subject.role === "pharmacist" && subject.pharmacistLicenseVerified) ||
-      subject.role === "admin"
+      isAdminOrSuperadmin(subject.role)
     ) {
-      return allow("Prescription readable by owner, verified pharmacist, or admin.");
+      return allow("Prescription readable by owner, verified pharmacist, admin, or superadmin.");
     }
     return deny("Not authorized to view this prescription.");
   }
@@ -247,6 +255,7 @@ function evaluatePrescriptionPolicy(
   }
 
   if (action === "approve_prescription") {
+    // Separation of duties: even admin/superadmin cannot approve medical prescriptions without pharmacist credentials.
     if (subject.role === "pharmacist" && subject.pharmacistLicenseVerified === true) {
       return allow("Verified pharmacist may approve or reject prescriptions.");
     }
@@ -268,7 +277,7 @@ function evaluateOrderPolicy(
       subject.role === "support" ||
       subject.role === "pharmacist" ||
       subject.role === "inventory_manager" ||
-      subject.role === "admin"
+      isAdminOrSuperadmin(subject.role)
     ) {
       return allow("Order readable by owner or authorized operations staff.");
     }
@@ -286,8 +295,8 @@ function evaluateOrderPolicy(
   }
 
   if (action === "fulfill") {
-    if (subject.role !== "inventory_manager" && subject.role !== "admin") {
-      return deny("Only an inventory manager or admin may fulfill orders.");
+    if (subject.role !== "inventory_manager" && !isAdminOrSuperadmin(subject.role)) {
+      return deny("Only an inventory manager, admin, or superadmin may fulfill orders.");
     }
     if (resource.requiresPrescription === true && resource.prescriptionApproved !== true) {
       return deny("Orders with prescription medicine require pharmacist-approved prescriptions.");
@@ -296,10 +305,10 @@ function evaluateOrderPolicy(
   }
 
   if (action === "refund") {
-    if (subject.role === "support" || subject.role === "admin") {
-      return allow("Support or admin may process order refunds.");
+    if (subject.role === "support" || isAdminOrSuperadmin(subject.role)) {
+      return allow("Support, admin, or superadmin may process order refunds.");
     }
-    return deny("Only support or admin may issue order refunds.");
+    return deny("Only support, admin, or superadmin may issue order refunds.");
   }
 
   return deny(`Unsupported order action '${action}'.`);
@@ -324,17 +333,17 @@ function evaluateInventoryPolicy(subject: Subject, action: Action): PolicyDecisi
     if (
       subject.role === "inventory_manager" ||
       subject.role === "pharmacist" ||
-      subject.role === "admin"
+      isAdminOrSuperadmin(subject.role)
     ) {
       return allow("Authorized staff may read inventory.");
     }
     return deny("Inventory visibility is restricted to operations staff.");
   }
   if (action === "update") {
-    if (subject.role === "inventory_manager" || subject.role === "admin") {
-      return allow("Inventory manager or admin may update inventory.");
+    if (subject.role === "inventory_manager" || isAdminOrSuperadmin(subject.role)) {
+      return allow("Inventory manager, admin, or superadmin may update inventory.");
     }
-    return deny("Only inventory manager or admin may update inventory.");
+    return deny("Only inventory manager, admin, or superadmin may update inventory.");
   }
   return deny(`Unsupported inventory action '${action}'.`);
 }
@@ -345,18 +354,43 @@ function evaluateUserPolicy(
   resource: Resource,
 ): PolicyDecision {
   const targetId = resource.ownerId ?? resource.id;
+
   if (action === "read") {
-    if (targetId === subject.id || subject.role === "admin" || subject.role === "support") {
-      return allow("User profile readable by self, support, or admin.");
+    if (
+      targetId === subject.id ||
+      isAdminOrSuperadmin(subject.role) ||
+      subject.role === "support"
+    ) {
+      return allow("User profile readable by self, support, admin, or superadmin.");
     }
     return deny("Not authorized to read another user's profile.");
   }
+
   if (action === "update") {
-    if (subject.role === "admin" && subject.mfaVerified === true) {
-      return allow("MFA-verified admin may update user attributes.");
+    if (resource.targetRole === "superadmin" || resource.currentRole === "superadmin") {
+      return deny("Cannot assign or modify superadmin via user governance updates.");
     }
-    return deny("Only an MFA-verified admin may update privileged user attributes.");
+
+    if (subject.role === "superadmin") {
+      if (targetId && targetId === subject.id) {
+        return deny("Superadmin cannot self-demote or suspend the sole superadmin account.");
+      }
+      return allow("Active email-verified superadmin may manage user roles and verification flags.");
+    }
+
+    if (subject.role === "admin") {
+      if (targetId && targetId === subject.id) {
+        return deny("Admins cannot modify their own privileged governance attributes.");
+      }
+      if (resource.currentRole === "admin" || resource.targetRole === "admin") {
+        return deny("Only superadmin may manage or assign admin-level accounts.");
+      }
+      return allow("Active email-verified admin may manage non-admin user attributes.");
+    }
+
+    return deny("Only active superadmin or admin may update user governance attributes.");
   }
+
   return deny(`Unsupported user action '${action}'.`);
 }
 
@@ -379,8 +413,23 @@ export function evaluatePolicy(
     return deny("Authentication required.");
   }
 
-  // Global account status gate for all mutating/purchasing actions.
-  if (MUTATING_OR_PURCHASING_ACTIONS.has(action) && subject.accountStatus !== "active") {
+  const targetId = resource.ownerId ?? resource.id;
+  const isSelfProfileRead =
+    resource.type === "user" && action === "read" && targetId === subject.id;
+
+  // Email verification gate: unverified users cannot mutate, purchase, or read privileged resources.
+  if (subject.emailVerified !== true) {
+    if (isSelfProfileRead) {
+      return allow("Unverified user may read their own basic profile.");
+    }
+    return deny("Email verification is required before performing this action.");
+  }
+
+  // Global account status gate: suspended/pending users cannot mutate, purchase, or read privileged resources.
+  if (subject.accountStatus !== "active") {
+    if (isSelfProfileRead) {
+      return allow("Non-active user may read their own basic profile.");
+    }
     return deny(`Account status '${subject.accountStatus}' cannot perform '${action}'.`);
   }
 

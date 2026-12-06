@@ -7,6 +7,7 @@ const VALID_ROLES = new Set<Role>([
   "inventory_manager",
   "support",
   "admin",
+  "superadmin",
 ]);
 
 const VALID_STATUSES = new Set<AccountStatus>([
@@ -48,6 +49,7 @@ export async function getSessionSubject(headers: Headers): Promise<Subject | nul
     id: user.id,
     role: parseRole(user.role),
     accountStatus: parseAccountStatus(user.accountStatus),
+    emailVerified: user.emailVerified === true,
     ageVerified: user.ageVerified === true,
     pharmacistLicenseVerified: user.pharmacistLicenseVerified === true,
     mfaVerified: false,

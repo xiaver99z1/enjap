@@ -3,6 +3,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 import { getDb } from "@/db";
 import * as schema from "@/db/schema";
+import { sendVerificationEmailMessage } from "./email";
 
 function createAuth() {
   const secret = process.env.BETTER_AUTH_SECRET;
@@ -21,6 +22,18 @@ function createAuth() {
     }),
     emailAndPassword: {
       enabled: true,
+      requireEmailVerification: true,
+    },
+    emailVerification: {
+      sendOnSignUp: true,
+      autoSignInAfterVerification: true,
+      sendVerificationEmail: async ({ user, url }) => {
+        await sendVerificationEmailMessage({
+          to: user.email,
+          name: user.name,
+          verificationUrl: url,
+        });
+      },
     },
     user: {
       additionalFields: {

@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { ProductCategory } from "@/server/authz/policy";
 import { listProductsFn } from "@/server/functions/catalog";
 import { getCurrentSubjectFn } from "@/server/functions/session";
+import { getSetupStatusFn } from "@/server/functions/setup";
 
 const CATEGORY_CARDS: Array<{
   id: ProductCategory;
@@ -50,6 +51,15 @@ export const Route = createFileRoute("/")({
   loader: async () => {
     let subject = null;
     let subjectError: string | null = null;
+    let needsSetup = false;
+
+    try {
+      const setup = await getSetupStatusFn();
+      needsSetup = setup.needsSetup;
+    } catch (err) {
+      console.error("Failed to inspect setup status:", err);
+    }
+
     try {
       subject = await getCurrentSubjectFn();
     } catch (err) {
@@ -58,7 +68,13 @@ export const Route = createFileRoute("/")({
 
     try {
       const items = await listProductsFn({ data: {} });
-      return { items, catalogError: null as string | null, subject, subjectError };
+      return {
+        items,
+        catalogError: null as string | null,
+        subject,
+        subjectError,
+        needsSetup,
+      };
     } catch (err) {
       return {
         items: [],
@@ -66,6 +82,7 @@ export const Route = createFileRoute("/")({
           err instanceof Error ? err.message : "Unable to load catalog from Neon.",
         subject,
         subjectError,
+        needsSetup,
       };
     }
   },
@@ -77,7 +94,8 @@ function formatPrice(priceCents: number): string {
 }
 
 function HomePage() {
-  const { items, catalogError, subject, subjectError } = Route.useLoaderData();
+  const { items, catalogError, subject, subjectError, needsSetup } =
+    Route.useLoaderData();
   const [selectedCategory, setSelectedCategory] = useState<ProductCategory | "all">("all");
 
   const filteredItems =
@@ -87,6 +105,20 @@ function HomePage() {
 
   return (
     <div className="space-y-8">
+      {needsSetup ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <p>
+            <strong>Initial setup required:</strong> No superadmin account is
+            registered yet. Bootstrap the sole superadmin account.
+          </p>
+          <Link
+            to="/setup"
+            className="rounded-lg bg-amber-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800"
+          >
+            Run Superadmin Setup
+          </Link>
+        </div>
+      ) : null}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
         <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
           <div className="max-w-2xl space-y-3">

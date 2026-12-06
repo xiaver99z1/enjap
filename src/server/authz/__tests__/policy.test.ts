@@ -7,6 +7,7 @@ function makeSubject(overrides: Partial<Subject> = {}): Subject {
     id: "user-1",
     role: "customer",
     accountStatus: "active",
+    emailVerified: true,
     ageVerified: false,
     pharmacistLicenseVerified: false,
     mfaVerified: false,
@@ -15,7 +16,7 @@ function makeSubject(overrides: Partial<Subject> = {}): Subject {
 }
 
 describe("ABAC Policy Engine", () => {
-  describe("Unauthenticated & Account Status Gate", () => {
+  describe("Unauthenticated, Email Verification & Account Status Gate", () => {
     it("allows public read of active catalog products", () => {
       const decision = evaluatePolicy(null, "read", {
         type: "product",
@@ -48,12 +49,56 @@ describe("ABAC Policy Engine", () => {
       expect(evaluatePolicy(null, "create", { type: "order" }).allowed).toBe(false);
     });
 
-    it("denies suspended and pending_verification users from mutating or purchasing", () => {
-      const suspended = makeSubject({ accountStatus: "suspended" });
-      const pending = makeSubject({ accountStatus: "pending_verification" });
+    it("denies unverified-email users from purchasing, mutating, or reading privileged resources", () => {
+      const unverifiedBuyer = makeSubject({ emailVerified: false });
+      const unverifiedAdmin = makeSubject({ role: "admin", emailVerified: false });
 
       expect(
-        evaluatePolicy(suspended, "purchase", {
+        evaluatePolicy(unverifiedBuyer, "purchase", {
+          type: "product",
+          category: "office_supplies",
+          stockQty: 5,
+        }).allowed,
+      ).toBe(false);
+
+      expect(
+        evaluatePolicy(unverifiedAdmin, "create", {
+          type: "product",
+          category: "office_supplies",
+        }).allowed,
+      ).toBe(false);
+
+      expect(
+        evaluatePolicy(unverifiedBuyer, "read", {
+          type: "order",
+          ownerId: unverifiedBuyer.id,
+        }).allowed,
+      ).toBe(false);
+
+      expect(
+        evaluatePolicy(unverifiedBuyer, "read", {
+          type: "user",
+          id: unverifiedBuyer.id,
+        }).allowed,
+      ).toBe(true);
+    });
+
+    it("denies suspended and pending_verification users from mutating, purchasing, or privileged reads", () => {
+      const suspendedCustomer = makeSubject({ accountStatus: "suspended" });
+      const pendingCustomer = makeSubject({ accountStatus: "pending_verification" });
+      const suspendedAdmin = makeSubject({
+        id: "admin-suspended",
+        role: "admin",
+        accountStatus: "suspended",
+      });
+      const suspendedSuperadmin = makeSubject({
+        id: "sa-suspended",
+        role: "superadmin",
+        accountStatus: "suspended",
+      });
+
+      expect(
+        evaluatePolicy(suspendedCustomer, "purchase", {
           type: "product",
           category: "office_supplies",
           stockQty: 10,
@@ -61,16 +106,57 @@ describe("ABAC Policy Engine", () => {
       ).toBe(false);
 
       expect(
-        evaluatePolicy(pending, "create", {
+        evaluatePolicy(pendingCustomer, "create", {
           type: "prescription",
-          ownerId: pending.id,
+          ownerId: pendingCustomer.id,
         }).allowed,
       ).toBe(false);
+
+      // Suspended privileged accounts must NOT read user directory, other users, orders, or restricted metadata
+      expect(
+        evaluatePolicy(suspendedAdmin, "read", {
+          type: "user",
+          id: "directory",
+        }).allowed,
+      ).toBe(false);
+      expect(
+        evaluatePolicy(suspendedSuperadmin, "read", {
+          type: "user",
+          id: "other-user",
+        }).allowed,
+      ).toBe(false);
+      expect(
+        evaluatePolicy(suspendedAdmin, "read", {
+          type: "order",
+          ownerId: "buyer-1",
+        }).allowed,
+      ).toBe(false);
+      expect(
+        evaluatePolicy(suspendedAdmin, "read", {
+          type: "product",
+          isActive: true,
+          status: "restricted_metadata",
+        }).allowed,
+      ).toBe(false);
+
+      // Self basic profile read and public active catalog read remain allowed
+      expect(
+        evaluatePolicy(suspendedAdmin, "read", {
+          type: "user",
+          id: suspendedAdmin.id,
+        }).allowed,
+      ).toBe(true);
+      expect(
+        evaluatePolicy(suspendedAdmin, "read", {
+          type: "product",
+          isActive: true,
+        }).allowed,
+      ).toBe(true);
     });
   });
 
   describe("Office Supplies & Food Purchasing", () => {
-    it("allows active customer to purchase in-stock office supplies", () => {
+    it("allows active email-verified customer to purchase in-stock office supplies", () => {
       const customer = makeSubject();
       const decision = evaluatePolicy(customer, "purchase", {
         type: "product",
@@ -249,7 +335,7 @@ describe("ABAC Policy Engine", () => {
       ).toBe(true);
     });
 
-    it("allows only license-verified pharmacists to approve prescriptions (not admins)", () => {
+    it("allows only license-verified pharmacists to approve prescriptions (denies admin & superadmin)", () => {
       const verifiedPharmacist = makeSubject({
         role: "pharmacist",
         pharmacistLicenseVerified: true,
@@ -259,6 +345,7 @@ describe("ABAC Policy Engine", () => {
         pharmacistLicenseVerified: false,
       });
       const admin = makeSubject({ role: "admin", mfaVerified: true });
+      const superadmin = makeSubject({ role: "superadmin", mfaVerified: true });
       const customer = makeSubject({ role: "customer" });
 
       expect(
@@ -283,11 +370,111 @@ describe("ABAC Policy Engine", () => {
       ).toBe(false);
 
       expect(
+        evaluatePolicy(superadmin, "approve_prescription", {
+          type: "prescription",
+          ownerId: "buyer-1",
+        }).allowed,
+      ).toBe(false);
+
+      expect(
         evaluatePolicy(customer, "approve_prescription", {
           type: "prescription",
           ownerId: customer.id,
         }).allowed,
       ).toBe(false);
+    });
+  });
+
+  describe("Superadmin & User Governance", () => {
+    it("allows superadmin to manage catalog, inventory, and staff/admin roles without self-demotion", () => {
+      const superadmin = makeSubject({ id: "sa-1", role: "superadmin" });
+      const admin = makeSubject({
+        id: "admin-1",
+        role: "admin",
+        mfaVerified: false,
+      });
+
+      expect(
+        evaluatePolicy(superadmin, "create", {
+          type: "product",
+          category: "medicine",
+        }).allowed,
+      ).toBe(true);
+
+      expect(
+        evaluatePolicy(superadmin, "update", {
+          type: "user",
+          id: "staff-2",
+          currentRole: "customer",
+          targetRole: "admin",
+        }).allowed,
+      ).toBe(true);
+
+      // Cannot escalate another account to superadmin
+      expect(
+        evaluatePolicy(superadmin, "update", {
+          type: "user",
+          id: "staff-2",
+          currentRole: "customer",
+          targetRole: "superadmin",
+        }).allowed,
+      ).toBe(false);
+
+      // Cannot demote or modify self via governance endpoint
+      expect(
+        evaluatePolicy(superadmin, "update", {
+          type: "user",
+          id: "sa-1",
+          currentRole: "superadmin",
+          targetRole: "customer",
+        }).allowed,
+      ).toBe(false);
+
+      // Admin cannot manage or demote existing admin-level accounts
+      expect(
+        evaluatePolicy(admin, "update", {
+          type: "user",
+          id: "admin-2",
+          currentRole: "admin",
+          targetRole: "admin",
+        }).allowed,
+      ).toBe(false);
+      expect(
+        evaluatePolicy(admin, "update", {
+          type: "user",
+          id: "admin-2",
+          currentRole: "admin",
+          targetRole: "customer",
+        }).allowed,
+      ).toBe(false);
+
+      // Admin cannot promote anyone to admin or modify self
+      expect(
+        evaluatePolicy(admin, "update", {
+          type: "user",
+          id: "cust-1",
+          currentRole: "customer",
+          targetRole: "admin",
+        }).allowed,
+      ).toBe(false);
+      expect(
+        evaluatePolicy(admin, "update", {
+          type: "user",
+          id: "admin-1",
+          currentRole: "admin",
+          targetRole: "customer",
+        }).allowed,
+      ).toBe(false);
+
+      // Active email-verified admin can update non-admin verification flags & non-admin roles
+      expect(
+        evaluatePolicy(admin, "update", {
+          type: "user",
+          id: "cust-1",
+          currentRole: "customer",
+          targetRole: "customer",
+        }).allowed,
+      ).toBe(true);
     });
   });
 
@@ -334,9 +521,9 @@ describe("ABAC Policy Engine", () => {
       ).toBe(true);
     });
 
-    it("restricts hard product deletion to MFA-verified admins with no order history", () => {
+    it("restricts hard product deletion to MFA-verified admins/superadmins with no order history", () => {
       const adminNoMfa = makeSubject({ role: "admin", mfaVerified: false });
-      const adminMfa = makeSubject({ role: "admin", mfaVerified: true });
+      const superadminMfa = makeSubject({ role: "superadmin", mfaVerified: true });
       const inventoryManager = makeSubject({ role: "inventory_manager" });
 
       expect(
@@ -347,14 +534,14 @@ describe("ABAC Policy Engine", () => {
       ).toBe(false);
 
       expect(
-        evaluatePolicy(adminMfa, "delete", {
+        evaluatePolicy(superadminMfa, "delete", {
           type: "product",
           hasOrderHistory: true,
         }).allowed,
       ).toBe(false);
 
       expect(
-        evaluatePolicy(adminMfa, "delete", {
+        evaluatePolicy(superadminMfa, "delete", {
           type: "product",
           hasOrderHistory: false,
         }).allowed,

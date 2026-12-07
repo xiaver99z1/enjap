@@ -1,3 +1,4 @@
+import type { PromoSlideConfig } from "@/lib/validation/branding";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -257,5 +258,19 @@ export const orderItems = pgTable("order_items", {
   }),
 });
 
+export const siteSettings = pgTable("site_settings", {
+  id: text("id").primaryKey(),
+  siteName: text("site_name").default("Enjap").notNull(),
+  logoUrl: text("logo_url").default("/images/enjap-logo.png").notNull(),
+  faviconUrl: text("favicon_url").default("/favicon.png").notNull(),
+  promoSlides: jsonb("promo_slides").$type<PromoSlideConfig[]>(),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull(),
+});
+
 export type UserRecord = typeof user.$inferSelect;
 export type ProductRecord = typeof products.$inferSelect;
+export type SiteSettingsRecord = typeof siteSettings.$inferSelect;

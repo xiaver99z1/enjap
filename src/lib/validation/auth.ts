@@ -25,6 +25,45 @@ export const fullNameSchema = z
   .max(
     FIELD_LIMITS.NAME_MAX,
     `Full name must be at most ${FIELD_LIMITS.NAME_MAX} characters.`,
+  )
+  .regex(
+    /^[\p{L}\s'.-]+$/u,
+    "Full name can only contain letters, spaces, hyphens, apostrophes, and periods (no numbers).",
+  );
+
+export const fullNameLiveSchema = z
+  .string()
+  .trim()
+  .max(
+    FIELD_LIMITS.NAME_MAX,
+    `Full name must be at most ${FIELD_LIMITS.NAME_MAX} characters.`,
+  )
+  .refine(
+    (val) => val.length === 0 || /^[\p{L}\s'.-]+$/u.test(val),
+    "Full name can only contain letters, spaces, hyphens, apostrophes, and periods (no numbers).",
+  );
+
+export const emailMaxSchema = z
+  .string()
+  .trim()
+  .max(
+    FIELD_LIMITS.EMAIL_MAX,
+    `Email must be at most ${FIELD_LIMITS.EMAIL_MAX} characters.`,
+  );
+
+export const passwordMaxSchema = z
+  .string()
+  .max(
+    FIELD_LIMITS.PASSWORD_MAX,
+    `Password must be at most ${FIELD_LIMITS.PASSWORD_MAX} characters.`,
+  );
+
+export const setupTokenMaxSchema = z
+  .string()
+  .trim()
+  .max(
+    FIELD_LIMITS.SETUP_TOKEN_MAX,
+    `Setup token must be at most ${FIELD_LIMITS.SETUP_TOKEN_MAX} characters.`,
   );
 
 export const emailSchema = z

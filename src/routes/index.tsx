@@ -1,88 +1,23 @@
-import { Link, createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
-import type { ProductCategory } from "@/server/authz/policy";
+import { createFileRoute, useLoaderData } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import { PromoCarousel } from "@/components/storefront/promo-carousel";
 import { listProductsFn } from "@/server/functions/catalog";
-import { getCurrentSubjectFn } from "@/server/functions/session";
-import { getSetupStatusFn } from "@/server/functions/setup";
 
-const CATEGORY_CARDS: Array<{
-  id: ProductCategory;
-  title: string;
-  subtitle: string;
-  badgeClass: string;
-  rules: string[];
-}> = [
-  {
-    id: "medicine",
-    title: "Medicine & Pharmacy",
-    subtitle: "OTC & prescription treatments with clinical compliance gates.",
-    badgeClass: "bg-rose-50 text-rose-700 border-rose-200",
-    rules: [
-      "Blocks expired products automatically",
-      "Enforces age verification on restricted items",
-      "Requires pharmacist-approved Rx for Rx medicines",
-    ],
-  },
-  {
-    id: "office_supplies",
-    title: "Office Supplies",
-    subtitle: "Workspace essentials, bulk packs, and department procurement.",
-    badgeClass: "bg-sky-50 text-sky-700 border-sky-200",
-    rules: [
-      "SKU, brand, and unit-pack tracking",
-      "Bulk tier & department eligibility attributes",
-      "Available to active authenticated buyers",
-    ],
-  },
-  {
-    id: "food",
-    title: "Food & Perishables",
-    subtitle: "Pantry goods and temperature-controlled consumables.",
-    badgeClass: "bg-amber-50 text-amber-800 border-amber-200",
-    rules: [
-      "Blocks expired food at checkout",
-      "Storage classification (ambient / chilled / frozen)",
-      "Validates perishable shipping zones server-side",
-    ],
-  },
-];
+type StorefrontCategory = "office_supplies" | "food";
 
 export const Route = createFileRoute("/")({
   loader: async () => {
-    let subject = null;
-    let subjectError: string | null = null;
-    let needsSetup = false;
-
-    try {
-      const setup = await getSetupStatusFn();
-      needsSetup = setup.needsSetup;
-    } catch (err) {
-      console.error("Failed to inspect setup status:", err);
-    }
-
-    try {
-      subject = await getCurrentSubjectFn();
-    } catch (err) {
-      subjectError = err instanceof Error ? err.message : "Failed to load session.";
-    }
-
     try {
       const items = await listProductsFn({ data: {} });
-      return {
-        items,
-        catalogError: null as string | null,
-        subject,
-        subjectError,
-        needsSetup,
-      };
+      const storefrontItems = items.filter(
+        (entry) => entry.product.category !== "medicine",
+      );
+      return { items: storefrontItems, catalogError: null as string | null };
     } catch (err) {
       return {
         items: [],
         catalogError:
-          err instanceof Error ? err.message : "Unable to load catalog from Neon.",
-        subject,
-        subjectError,
-        needsSetup,
+          err instanceof Error ? err.message : "Catalog temporarily unavailable.",
       };
     }
   },
@@ -90,215 +25,169 @@ export const Route = createFileRoute("/")({
 });
 
 function formatPrice(priceCents: number): string {
-  return `$${(priceCents / 100).toFixed(2)}`;
+  return `₱${(priceCents / 100).toFixed(2)}`;
 }
 
 function HomePage() {
-  const { items, catalogError, subject, subjectError, needsSetup } =
-    Route.useLoaderData();
-  const [selectedCategory, setSelectedCategory] = useState<ProductCategory | "all">("all");
+  const { items, catalogError } = Route.useLoaderData();
+  const { branding } = useLoaderData({ from: "__root__" });
+  const [selectedCategory, setSelectedCategory] = useState<StorefrontCategory | "all">(
+    "all",
+  );
+  const [searchQuery, setSearchQuery] = useState("");
 
-  const filteredItems =
-    selectedCategory === "all"
-      ? items
-      : items.filter((entry) => entry.product.category === selectedCategory);
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const filteredItems = useMemo(() => {
+    return items.filter((entry) => {
+      if (selectedCategory !== "all" && entry.product.category !== selectedCategory) {
+        return false;
+      }
+      if (!normalizedQuery) {
+        return true;
+      }
+      const haystack = [
+        entry.product.name,
+        entry.product.description,
+        entry.officeSupply?.brand ?? "",
+        entry.officeSupply?.sku ?? "",
+        ...(entry.food?.allergens ?? []),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(normalizedQuery);
+    });
+  }, [items, normalizedQuery, selectedCategory]);
+
+  const showResultsSection =
+    Boolean(catalogError) || items.length > 0 || normalizedQuery.length > 0;
 
   return (
     <div className="space-y-8">
-      {needsSetup ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <p>
-            <strong>Initial setup required:</strong> No superadmin account is
-            registered yet. Bootstrap the sole superadmin account.
-          </p>
-          <Link
-            to="/admin/setup"
-            className="rounded-lg bg-amber-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800"
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="relative">
+          <label htmlFor="storefront-search" className="sr-only">
+            Search food or office supplies
+          </label>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-slate-400"
           >
-            Run Superadmin Setup
-          </Link>
-        </div>
-      ) : null}
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-        <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
-          <div className="max-w-2xl space-y-3">
-            <p className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
-              ABAC + Better Auth Protected Storefront
-            </p>
-            <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
-              Multi-Vertical Commerce with Policy-Enforced Safety
-            </h1>
-            <p className="text-sm leading-relaxed text-slate-600 sm:text-base">
-              Enjap unifies Medicine, Office Supplies, and Food under one shared catalog
-              schema and a centralized default-deny ABAC policy engine running on TanStack
-              Start and Neon PostgreSQL.
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm lg:w-72">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Current Session
-            </p>
-            {subject ? (
-              <div className="mt-2 space-y-1">
-                <p className="font-medium text-slate-900">Role: {subject.role}</p>
-                <p className="text-xs text-slate-600">Status: {subject.accountStatus}</p>
-                <p className="text-xs text-slate-600">
-                  Age Verified: {subject.ageVerified ? "Yes" : "No"}
-                </p>
-                <Link
-                  to="/auth"
-                  className="mt-2 inline-block text-xs font-semibold text-emerald-700 hover:underline"
-                >
-                  Manage account →
-                </Link>
-              </div>
-            ) : (
-              <div className="mt-2 space-y-2">
-                <p className="text-slate-600">
-                  {subjectError
-                    ? "Session unavailable until Neon/Better Auth env is configured."
-                    : "Browsing as public guest."}
-                </p>
-                <Link
-                  to="/auth"
-                  className="inline-flex rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
-                >
-                  Sign in or register
-                </Link>
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
-
-      <section className="grid gap-4 md:grid-cols-3">
-        {CATEGORY_CARDS.map((card) => (
-          <div
-            key={card.id}
-            className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
-          >
-            <div>
-              <span
-                className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${card.badgeClass}`}
-              >
-                {card.id}
-              </span>
-              <h2 className="mt-3 text-lg font-semibold text-slate-900">{card.title}</h2>
-              <p className="mt-1 text-sm text-slate-600">{card.subtitle}</p>
-              <ul className="mt-4 space-y-1.5 text-xs text-slate-600">
-                {card.rules.map((rule) => (
-                  <li key={rule} className="flex items-start gap-2">
-                    <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
-                    <span>{rule}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-4 w-4"
+            >
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+          </span>
+          <input
+            id="storefront-search"
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search food, carenderia meals, street food, or office supplies..."
+            className="w-full rounded-xl border border-slate-300 bg-slate-50 py-2.5 pl-10 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:bg-white focus:outline-none"
+          />
+          {searchQuery.length > 0 ? (
             <button
               type="button"
-              onClick={() => setSelectedCategory(card.id)}
-              className="mt-5 w-full rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+              aria-label="Clear search"
+              onClick={() => setSearchQuery("")}
+              className="absolute inset-y-0 right-2.5 flex items-center px-1.5 text-xs font-semibold text-slate-400 hover:text-slate-700"
             >
-              Filter {card.title}
+              ✕
             </button>
-          </div>
-        ))}
-      </section>
-
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-xl font-semibold text-slate-900">Catalog</h2>
-          <div className="flex flex-wrap gap-2">
-            {(["all", "medicine", "office_supplies", "food"] as const).map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setSelectedCategory(cat)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  selectedCategory === cat
-                    ? "bg-slate-900 text-white"
-                    : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
-                }`}
-              >
-                {cat === "all" ? "All Verticals" : cat}
-              </button>
-            ))}
-          </div>
+          ) : null}
         </div>
-
-        {catalogError ? (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-            <p className="font-semibold">Database catalog not ready yet</p>
-            <p className="mt-1 text-xs text-amber-800">{catalogError}</p>
-            <p className="mt-2 text-xs text-amber-800">
-              Run <code className="rounded bg-amber-100 px-1.5 py-0.5">pnpm db:push</code>{" "}
-              with your Neon <code className="rounded bg-amber-100 px-1.5 py-0.5">.env</code>{" "}
-              credentials to create the schema.
-            </p>
-          </div>
-        ) : filteredItems.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
-            No products found for this filter yet.
-          </div>
-        ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredItems.map(({ product, medicine, food, officeSupply }) => (
-              <article
-                key={product.id}
-                className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
-                      {product.category}
-                    </span>
-                    <span className="text-sm font-bold text-slate-900">
-                      {formatPrice(product.priceCents)}
-                    </span>
-                  </div>
-                  <h3 className="mt-3 text-base font-semibold text-slate-900">
-                    {product.name}
-                  </h3>
-                  <p className="mt-1 text-sm text-slate-600">{product.description}</p>
-
-                  {medicine ? (
-                    <div className="mt-3 space-y-1 text-xs text-slate-500">
-                      <p>
-                        Ingredient: {medicine.activeIngredient} ({medicine.strength})
-                      </p>
-                      <p>
-                        Rx Required: {medicine.requiresPrescription ? "Yes" : "No (OTC)"}
-                      </p>
-                    </div>
-                  ) : null}
-
-                  {food ? (
-                    <div className="mt-3 space-y-1 text-xs text-slate-500">
-                      <p>Storage: {food.storageRequirement}</p>
-                      <p>Perishable: {food.perishable ? "Yes" : "No"}</p>
-                    </div>
-                  ) : null}
-
-                  {officeSupply ? (
-                    <div className="mt-3 space-y-1 text-xs text-slate-500">
-                      <p>
-                        Brand: {officeSupply.brand} · SKU: {officeSupply.sku}
-                      </p>
-                      <p>Pack Size: {officeSupply.unitPackSize}</p>
-                    </div>
-                  ) : null}
-                </div>
-
-                <div className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-500">
-                  Stock: {product.stockQty} available
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
       </section>
+
+      <PromoCarousel
+        slides={branding.promoSlides}
+        onSelectCategory={setSelectedCategory}
+      />
+
+      {showResultsSection ? (
+        <section className="space-y-4">
+          {selectedCategory !== "all" ? (
+            <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs text-slate-700">
+              <span>
+                Showing:{" "}
+                <strong>
+                  {selectedCategory === "office_supplies" ? "Office Supplies" : "Food"}
+                </strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedCategory("all")}
+                className="font-semibold text-emerald-700 hover:underline"
+              >
+                Show all
+              </button>
+            </div>
+          ) : null}
+
+          {catalogError ? (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+              <p className="font-semibold">Store items temporarily unavailable</p>
+              <p className="mt-1 text-xs text-amber-800">{catalogError}</p>
+            </div>
+          ) : filteredItems.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-600">
+              No matching food or office supplies found
+              {normalizedQuery ? ` for “${searchQuery.trim()}”` : ""}.
+            </div>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {filteredItems.map(({ product, food, officeSupply }) => (
+                <article
+                  key={product.id}
+                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                        {product.category === "office_supplies" ? "Office Supplies" : "Food"}
+                      </span>
+                      <span className="text-sm font-bold text-slate-900">
+                        {formatPrice(product.priceCents)}
+                      </span>
+                    </div>
+                    <h3 className="mt-3 text-base font-semibold text-slate-900">
+                      {product.name}
+                    </h3>
+                    <p className="mt-1 text-sm text-slate-600">{product.description}</p>
+
+                    {food ? (
+                      <div className="mt-3 space-y-1 text-xs text-slate-500">
+                        <p>Storage: {food.storageRequirement}</p>
+                      </div>
+                    ) : null}
+
+                    {officeSupply ? (
+                      <div className="mt-3 space-y-1 text-xs text-slate-500">
+                        <p>
+                          Brand: {officeSupply.brand} · Pack of {officeSupply.unitPackSize}
+                        </p>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-500">
+                    {product.stockQty} in stock
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : null}
     </div>
   );
 }

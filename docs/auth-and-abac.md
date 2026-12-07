@@ -52,7 +52,7 @@ export interface Subject {
 }
 
 export interface Resource {
-  type: "product" | "cart" | "order" | "prescription" | "inventory" | "user";
+  type: "product" | "cart" | "order" | "prescription" | "inventory" | "user" | "site_settings";
   id?: string;
   ownerId?: string;
   targetRole?: Role;
@@ -97,6 +97,9 @@ export interface Environment {
 7. **User Governance (`user:read` / `user:update` — Superadmin Exclusive)**:
    - Only active, email-verified `superadmin` may read the user directory / other users' profiles and assign user roles (`customer`, `pharmacist`, `inventory_manager`, `support`, `admin`) or ABAC attributes (`accountStatus`, `ageVerified`, `pharmacistLicenseId`, `pharmacistLicenseVerified`), and cannot demote/suspend themselves or promote a second `superadmin`.
    - All other roles (including `admin` and `support`) are denied `user:read` for other users/directory and denied `user:update` (they may only read their own profile).
+8. **Site Branding CMS (`site_settings:read` / `site_settings:update` — `/admin/branding`)**:
+   - `site_settings:read` is public so the root shell, header, favicon, `/admin/login`, and `/admin/setup` can render active branding.
+   - `site_settings:update` is restricted to active, email-verified `admin` or `superadmin`.
 
 ## 3. Enforcement Pattern in TanStack Start
 

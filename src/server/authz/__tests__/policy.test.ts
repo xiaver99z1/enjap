@@ -476,6 +476,56 @@ describe("ABAC Policy Engine", () => {
         }).allowed,
       ).toBe(true);
     });
+
+    it("allows active verified users to update their own self_profile only and blocks role escalation", () => {
+      const customer = makeSubject({ id: "cust-1", role: "customer" });
+      const superadmin = makeSubject({ id: "sa-1", role: "superadmin" });
+      const unverified = makeSubject({ id: "cust-2", emailVerified: false });
+
+      expect(
+        evaluatePolicy(customer, "update", {
+          type: "user",
+          id: "cust-1",
+          status: "self_profile",
+        }).allowed,
+      ).toBe(true);
+
+      expect(
+        evaluatePolicy(superadmin, "update", {
+          type: "user",
+          id: "sa-1",
+          status: "self_profile",
+        }).allowed,
+      ).toBe(true);
+
+      // Cannot target another user via self_profile
+      expect(
+        evaluatePolicy(customer, "update", {
+          type: "user",
+          id: "other-user",
+          status: "self_profile",
+        }).allowed,
+      ).toBe(false);
+
+      // Cannot piggyback role changes via self_profile
+      expect(
+        evaluatePolicy(customer, "update", {
+          type: "user",
+          id: "cust-1",
+          status: "self_profile",
+          targetRole: "admin",
+        }).allowed,
+      ).toBe(false);
+
+      // Unverified email cannot mutate self_profile
+      expect(
+        evaluatePolicy(unverified, "update", {
+          type: "user",
+          id: "cust-2",
+          status: "self_profile",
+        }).allowed,
+      ).toBe(false);
+    });
   });
 
   describe("Catalog, Inventory, Orders & Refunds", () => {
@@ -596,6 +646,32 @@ describe("ABAC Policy Engine", () => {
           ownerId: "buyer-1",
         }).allowed,
       ).toBe(false);
+    });
+
+    it("allows public site_settings read and restricts site_settings update to active admin/superadmin", () => {
+      const admin = makeSubject({ role: "admin" });
+      const superadmin = makeSubject({ role: "superadmin" });
+      const support = makeSubject({ role: "support" });
+      const suspendedAdmin = makeSubject({ role: "admin", accountStatus: "suspended" });
+
+      expect(
+        evaluatePolicy(null, "read", { type: "site_settings", id: "default" }).allowed,
+      ).toBe(true);
+      expect(
+        evaluatePolicy(null, "update", { type: "site_settings", id: "default" }).allowed,
+      ).toBe(false);
+      expect(
+        evaluatePolicy(support, "update", { type: "site_settings", id: "default" }).allowed,
+      ).toBe(false);
+      expect(
+        evaluatePolicy(suspendedAdmin, "update", { type: "site_settings", id: "default" }).allowed,
+      ).toBe(false);
+      expect(
+        evaluatePolicy(admin, "update", { type: "site_settings", id: "default" }).allowed,
+      ).toBe(true);
+      expect(
+        evaluatePolicy(superadmin, "update", { type: "site_settings", id: "default" }).allowed,
+      ).toBe(true);
     });
   });
 

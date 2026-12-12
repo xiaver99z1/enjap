@@ -44,12 +44,13 @@ export const Route = createFileRoute("/admin")({
 function AdminLayoutComponent() {
   const { isStandaloneAuth, subject, profile } = Route.useRouteContext();
   const { branding } = useLoaderData({ from: "__root__" });
-  const pathname = useRouterState({
-    select: (state) => normalizePathname(state.location.pathname),
+  const resolvedPathname = useRouterState({
+    select: (state) =>
+      normalizePathname((state.resolvedLocation ?? state.location).pathname),
   });
 
   if (
-    STANDALONE_ADMIN_PATHS.has(pathname) ||
+    STANDALONE_ADMIN_PATHS.has(resolvedPathname) ||
     isStandaloneAuth ||
     !subject ||
     !profile

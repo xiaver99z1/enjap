@@ -1,6 +1,6 @@
 import { Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { authClient } from "@/lib/auth-client";
+import { authClient, clearClientSession } from "@/lib/auth-client";
 import type { Subject } from "@/server/authz/policy";
 import type { AdminProfileSummary } from "@/server/functions/session";
 
@@ -169,7 +169,8 @@ export function AdminShell({
         return;
       }
       setAvatarMenuOpen(false);
-      await refetch();
+      clearClientSession();
+      await refetch({ query: { disableCookieCache: true } });
       await navigate({ to: "/admin/login", replace: true });
       await router.invalidate();
     } catch (err) {

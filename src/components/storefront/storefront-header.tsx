@@ -1,7 +1,7 @@
 import { Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { FrontAuthModal } from "@/components/auth/front-auth-modal";
-import { authClient } from "@/lib/auth-client";
+import { authClient, clearClientSession } from "@/lib/auth-client";
 
 interface StorefrontHeaderProps {
   branding: {
@@ -58,7 +58,11 @@ export function StorefrontHeader({ branding }: StorefrontHeaderProps) {
         return;
       }
       setMenuOpen(false);
-      await Promise.all([refetch(), router.invalidate()]);
+      clearClientSession();
+      await Promise.all([
+        refetch({ query: { disableCookieCache: true } }),
+        router.invalidate(),
+      ]);
       if (pathname === "/profile") {
         await navigate({ to: "/" });
       }

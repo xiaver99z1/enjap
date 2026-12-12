@@ -22,6 +22,20 @@
       "when": 1796484838000,
       "tag": "0002_superadmin_unique_index",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796564267835,
+      "tag": "0003_perfect_kulan_gath",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796611417602,
+      "tag": "0004_grey_thing",
+      "breakpoints": true
     }
   ]
 }

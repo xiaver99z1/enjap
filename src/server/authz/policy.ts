@@ -26,7 +26,8 @@ export type ResourceType =
   | "order"
   | "prescription"
   | "inventory"
-  | "user";
+  | "user"
+  | "site_settings";
 
 export interface Subject {
   id: string;
@@ -363,6 +364,17 @@ function evaluateUserPolicy(
   }
 
   if (action === "update") {
+    if (
+      resource.status === "self_profile" &&
+      !resource.targetRole &&
+      !resource.currentRole
+    ) {
+      if (targetId && targetId === subject.id) {
+        return allow("Active email-verified user may update their own profile.");
+      }
+      return deny("Users may only update their own profile.");
+    }
+
     if (resource.targetRole === "superadmin" || resource.currentRole === "superadmin") {
       return deny("Cannot assign or modify superadmin via user governance updates.");
     }
@@ -381,6 +393,25 @@ function evaluateUserPolicy(
   return deny(`Unsupported user action '${action}'.`);
 }
 
+function evaluateSiteSettingsPolicy(
+  subject: Subject | null,
+  action: Action,
+): PolicyDecision {
+  if (action === "read") {
+    return allow("Public site branding settings are readable.");
+  }
+  if (!subject) {
+    return deny("Authentication required.");
+  }
+  if (action === "update") {
+    if (isAdminOrSuperadmin(subject.role)) {
+      return allow("Active email-verified admin or superadmin may update site branding.");
+    }
+    return deny("Only an admin or superadmin may update site branding.");
+  }
+  return deny(`Unsupported site_settings action '${action}'.`);
+}
+
 /**
  * Centralized default-deny ABAC policy engine.
  * Evaluates Subject, Action, Resource, and Environment across all Enjap verticals.
@@ -391,9 +422,12 @@ export function evaluatePolicy(
   resource: Resource,
   environment: Environment = {},
 ): PolicyDecision {
-  // Public catalog read is the only action permitted without a session.
+  // Public catalog read and public site branding read are permitted without a session.
   if (resource.type === "product" && action === "read") {
     return evaluateProductPolicy(subject, action, resource);
+  }
+  if (resource.type === "site_settings" && action === "read") {
+    return evaluateSiteSettingsPolicy(subject, action);
   }
 
   if (!subject) {
@@ -437,5 +471,7 @@ export function evaluatePolicy(
       return evaluateInventoryPolicy(subject, action);
     case "user":
       return evaluateUserPolicy(subject, action, resource);
+    case "site_settings":
+      return evaluateSiteSettingsPolicy(subject, action);
   }
 }

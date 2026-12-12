@@ -4,11 +4,23 @@ import {
   FIELD_LIMITS,
   emailSchema,
   evaluatePasswordRequirements,
+  fullNameLiveSchema,
   fullNameSchema,
   passwordSchema,
   setupTokenSchema,
 } from "../validation/auth";
+import {
+  DEFAULT_SITE_BRANDING,
+  isSafeAssetSource,
+  updateSiteBrandingSchema,
+} from "../validation/branding";
 import { userGovernanceFormSchema } from "../validation/users";
+import {
+  AVATAR_LIMITS,
+  isSafeAvatarImage,
+  profileDraftSchema,
+  profileUpdateSchema,
+} from "../validation/profile";
 
 describe("normalizeAppBaseUrl", () => {
   it("adds https:// to bare production hostnames like enjap.vercel.app", () => {
@@ -53,10 +65,17 @@ describe("Auth & Setup Field Validation Schemas", () => {
     expect(full.every((r) => r.met)).toBe(true);
   });
 
-  it("enforces full name (2..100), email (<= 254), and setup token (32..256)", () => {
+  it("enforces full name (2..100, no numbers), email (<= 254), and setup token (32..256)", () => {
     expect(fullNameSchema.safeParse("A").success).toBe(false);
     expect(fullNameSchema.safeParse("A".repeat(101)).success).toBe(false);
+    expect(fullNameSchema.safeParse("John 1asdasds").success).toBe(false);
+    expect(fullNameSchema.safeParse("Jane@Doe").success).toBe(false);
+    expect(fullNameLiveSchema.safeParse("John 1").success).toBe(false);
+    expect(fullNameLiveSchema.safeParse("J").success).toBe(true);
     expect(fullNameSchema.parse("  Jane Doe  ")).toBe("Jane Doe");
+    expect(fullNameSchema.parse("Dr. José O'Connor-Rizal")).toBe(
+      "Dr. José O'Connor-Rizal",
+    );
 
     expect(emailSchema.parse("  User@Example.COM ")).toBe("user@example.com");
     expect(emailSchema.safeParse(`${"a".repeat(245)}@example.com`).success).toBe(false);
@@ -84,6 +103,74 @@ describe("Auth & Setup Field Validation Schemas", () => {
         ageVerified: false,
         pharmacistLicenseId: "PRC-12345",
         pharmacistLicenseVerified: true,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("validates site branding URLs and rejects unsafe schemes, SVG data URLs, or all-disabled slides", () => {
+    expect(updateSiteBrandingSchema.safeParse(DEFAULT_SITE_BRANDING).success).toBe(true);
+    expect(
+      updateSiteBrandingSchema.safeParse({
+        ...DEFAULT_SITE_BRANDING,
+        promoSlides: DEFAULT_SITE_BRANDING.promoSlides.map((s) => ({
+          ...s,
+          enabled: false,
+        })),
+      }).success,
+    ).toBe(false);
+    expect(isSafeAssetSource("https://cdn.example.com/logo.png", "logo")).toBe(true);
+    expect(isSafeAssetSource("data:image/png;base64,AAAA", "logo")).toBe(true);
+    expect(isSafeAssetSource("javascript:alert(1)", "logo")).toBe(false);
+    expect(isSafeAssetSource("data:image/svg+xml;base64,AAAA", "logo")).toBe(false);
+    expect(isSafeAssetSource("//evil.example.com/x.png", "favicon")).toBe(false);
+  });
+
+  it("validates cropped profile avatars and password-confirmed profile updates", () => {
+    expect(isSafeAvatarImage("data:image/webp;base64,AAAA")).toBe(true);
+    expect(isSafeAvatarImage("data:image/png;base64,AAAA")).toBe(true);
+    expect(isSafeAvatarImage("data:image/svg+xml;base64,AAAA")).toBe(false);
+    expect(isSafeAvatarImage("https://example.com/avatar.png")).toBe(false);
+    expect(
+      isSafeAvatarImage(
+        `data:image/webp;base64,${"A".repeat(AVATAR_LIMITS.MAX_DATA_URL_CHARS)}`,
+      ),
+    ).toBe(false);
+
+    expect(
+      profileDraftSchema.safeParse({
+        name: "Jane Doe",
+        image: null,
+        newPassword: "",
+        confirmNewPassword: "",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      profileDraftSchema.safeParse({
+        name: "Jane Doe 2",
+        image: null,
+        newPassword: "",
+        confirmNewPassword: "",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      profileUpdateSchema.safeParse({
+        name: "Jane Doe",
+        image: "data:image/webp;base64,AAAA",
+        newPassword: "NewStrong1!Pass",
+        confirmNewPassword: "Mismatch1!Pass",
+        currentPassword: "OldStrong1!Pass",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      profileUpdateSchema.safeParse({
+        name: "Jane Doe",
+        image: "data:image/webp;base64,AAAA",
+        newPassword: "NewStrong1!Pass",
+        confirmNewPassword: "NewStrong1!Pass",
+        currentPassword: "OldStrong1!Pass",
       }).success,
     ).toBe(true);
   });

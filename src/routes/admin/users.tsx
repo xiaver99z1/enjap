@@ -1,10 +1,9 @@
 import { useForm } from "@tanstack/react-form";
-import { Link, createFileRoute, redirect, useRouter } from "@tanstack/react-router";
+import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import {
   ACCOUNT_STATUSES,
   ASSIGNABLE_ROLES,
-  USER_GOVERNANCE_LIMITS,
   userGovernanceFormSchema,
 } from "@/lib/validation/users";
 import { extractFieldError } from "@/lib/validation/auth";
@@ -40,15 +39,11 @@ function AdminUsersPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <Link to="/admin" className="text-xs font-semibold text-emerald-700 hover:underline">
-            ← Back to Admin Portal
-          </Link>
-          <h1 className="mt-1 text-2xl font-bold text-slate-900">
-            User &amp; ABAC Management
+          <h1 className="text-2xl font-bold text-slate-900">
+            User Management
           </h1>
           <p className="text-xs text-slate-600">
-            Superadmin-only console to assign user roles, account status, age
-            verification, and pharmacist license verification.
+            Assign user roles, account status, and verification attributes.
           </p>
         </div>
         <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
@@ -98,7 +93,7 @@ function AdminUsersPage() {
                   onClick={() =>
                     setEditingUserId((prev) => (prev === u.id ? null : u.id))
                   }
-                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="min-h-[40px] w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:w-auto"
                 >
                   {editingUserId === u.id ? "Close" : "Assign ABAC / Role"}
                 </button>
@@ -263,7 +258,12 @@ function UserGovernanceEditor({
         )}
       </form.Field>
 
-      <form.Field name="pharmacistLicenseId">
+      <form.Field
+        name="pharmacistLicenseId"
+        validators={{
+          onChange: userGovernanceFormSchema.shape.pharmacistLicenseId,
+        }}
+      >
         {(field) => {
           const fieldError = extractFieldError(field.state.meta.errors);
           return (
@@ -278,7 +278,6 @@ function UserGovernanceEditor({
                 id={`license-${target.id}`}
                 name={field.name}
                 type="text"
-                maxLength={USER_GOVERNANCE_LIMITS.LICENSE_ID_MAX}
                 value={field.state.value}
                 onBlur={field.handleBlur}
                 onChange={(e) => field.handleChange(e.target.value)}
@@ -339,7 +338,7 @@ function UserGovernanceEditor({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+              className="min-h-[40px] w-full rounded-lg bg-[#028187] px-4 py-2 text-xs font-semibold text-white hover:bg-[#02696e] disabled:opacity-50 sm:w-auto"
             >
               {isSubmitting ? "Saving..." : "Save ABAC Changes"}
             </button>

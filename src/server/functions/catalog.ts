@@ -172,3 +172,61 @@ export const createProductFn = createServerFn({ method: "POST" })
 
     return created;
   });
+
+const updateProductInputSchema = z
+  .object({
+    productId: z.string().uuid(),
+    name: z.string().trim().min(2).max(160).optional(),
+    description: z.string().trim().min(4).max(2000).optional(),
+    priceCents: z.number().int().positive().max(100_000_000).optional(),
+    stockQty: z.number().int().nonnegative().max(1_000_000).optional(),
+    isActive: z.boolean().optional(),
+  })
+  .refine(
+    (v) =>
+      v.name !== undefined ||
+      v.description !== undefined ||
+      v.priceCents !== undefined ||
+      v.stockQty !== undefined ||
+      v.isActive !== undefined,
+    { message: "Provide at least one product field to update." },
+  );
+
+export const updateProductFn = createServerFn({ method: "POST" })
+  .validator((input: unknown) => updateProductInputSchema.parse(input))
+  .handler(async ({ data }) => {
+    const headers = getRequestHeaders();
+    const subject = await getSessionSubject(headers);
+    const db = getDb();
+
+    const [existing] = await db
+      .select({ id: products.id, category: products.category })
+      .from(products)
+      .where(eq(products.id, data.productId))
+      .limit(1);
+
+    if (!existing) {
+      throw new Error("Product not found.");
+    }
+
+    assertAuthorized(subject, "update", {
+      type: "product",
+      id: existing.id,
+      category: existing.category,
+    });
+
+    const patch: Partial<typeof products.$inferInsert> = {};
+    if (data.name !== undefined) patch.name = data.name;
+    if (data.description !== undefined) patch.description = data.description;
+    if (data.priceCents !== undefined) patch.priceCents = data.priceCents;
+    if (data.stockQty !== undefined) patch.stockQty = data.stockQty;
+    if (data.isActive !== undefined) patch.isActive = data.isActive;
+
+    const [updated] = await db
+      .update(products)
+      .set(patch)
+      .where(eq(products.id, existing.id))
+      .returning();
+
+    return updated;
+  });

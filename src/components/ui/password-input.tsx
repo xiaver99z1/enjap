@@ -7,7 +7,7 @@ export interface PasswordInputProps {
   value: string;
   onChange: (value: string) => void;
   onBlur?: () => void;
-  maxLength: number;
+  maxLength?: number;
   autoComplete?: string;
   placeholder?: string;
   required?: boolean;
@@ -60,7 +60,7 @@ export function PasswordInput({
           onBlur={onBlur}
           aria-invalid={Boolean(error)}
           aria-describedby={error ? `${id}-error` : undefined}
-          className={`w-full rounded-lg border px-3 py-2 pr-10 text-sm focus:outline-none ${
+          className={`w-full rounded-lg border px-3 py-2.5 pr-11 text-sm focus:outline-none ${
             error
               ? "border-rose-400 focus:border-rose-600"
               : "border-slate-300 focus:border-emerald-600"
@@ -72,7 +72,7 @@ export function PasswordInput({
           aria-label={visible ? hideLabel : showLabel}
           aria-pressed={visible}
           title={visible ? hideLabel : showLabel}
-          className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-500 transition-colors hover:text-slate-800 focus:outline-none focus:text-slate-900"
+          className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-slate-500 transition-colors hover:text-slate-800 focus:outline-none focus:text-slate-900"
         >
           {visible ? <EyeOffIcon /> : <EyeIcon />}
         </button>

@@ -1,71 +1,86 @@
 import {
   HeadContent,
-  Link,
   Outlet,
   Scripts,
   createRootRoute,
+  useRouterState,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { StorefrontHeader } from "@/components/storefront/storefront-header";
+import { DEFAULT_SITE_BRANDING } from "@/lib/validation/branding";
+import { getSiteSettingsFn } from "@/server/functions/branding";
 import appCss from "@/styles/app.css?url";
 
+const STANDALONE_CENTERED_PATHS = new Set(["/admin/login", "/admin/setup"]);
+
 export const Route = createRootRoute({
-  head: () => ({
-    meta: [
-      { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
-      {
-        title: "Enjap — Regulated Multi-Vertical E-Commerce",
-      },
-    ],
-    links: [{ rel: "stylesheet", href: appCss }],
-  }),
+  loader: async () => {
+    try {
+      const branding = await getSiteSettingsFn();
+      return { branding };
+    } catch (err) {
+      console.error("Failed to load site branding settings:", err);
+      return { branding: { ...DEFAULT_SITE_BRANDING } };
+    }
+  },
+  head: ({ loaderData }) => {
+    const branding = loaderData?.branding ?? DEFAULT_SITE_BRANDING;
+    return {
+      meta: [
+        { charSet: "utf-8" },
+        { name: "viewport", content: "width=device-width, initial-scale=1" },
+        {
+          title: branding.siteName,
+        },
+      ],
+      links: [
+        { rel: "stylesheet", href: appCss },
+        { rel: "icon", href: branding.faviconUrl },
+      ],
+    };
+  },
   component: RootComponent,
 });
 
 function RootComponent() {
+  const { branding } = Route.useLoaderData();
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
+
+  const isCenteredStandalone = STANDALONE_CENTERED_PATHS.has(pathname);
+  const isAdminSection =
+    pathname === "/admin" || pathname.startsWith("/admin/");
+
+  if (isCenteredStandalone) {
+    return (
+      <RootDocument>
+        <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 px-4 py-10 text-slate-900">
+          <Outlet />
+        </div>
+      </RootDocument>
+    );
+  }
+
+  if (isAdminSection) {
+    return (
+      <RootDocument>
+        <Outlet />
+      </RootDocument>
+    );
+  }
+
   return (
     <RootDocument>
       <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-        <header className="border-b border-slate-200 bg-white">
-          <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
-            <Link to="/" className="flex items-center gap-2 font-semibold tracking-tight">
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-sm font-bold text-white">
-                E
-              </span>
-              <span className="text-lg text-slate-900">Enjap</span>
-              <span className="hidden rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600 sm:inline-block">
-                Medicine · Office · Food
-              </span>
-            </Link>
-
-            <nav className="flex items-center gap-4 text-sm font-medium">
-              <Link
-                to="/"
-                className="text-slate-600 transition-colors hover:text-slate-900 [&.active]:text-emerald-700"
-              >
-                Catalog
-              </Link>
-              <Link
-                to="/auth"
-                className="rounded-lg bg-slate-900 px-3.5 py-2 text-white transition-colors hover:bg-slate-800"
-              >
-                Account &amp; Auth
-              </Link>
-            </nav>
-          </div>
-        </header>
+        <StorefrontHeader branding={branding} />
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
           <Outlet />
         </main>
 
         <footer className="border-t border-slate-200 bg-white py-5 text-center text-xs text-slate-500">
-          <span>
-            Enjap Platform · TanStack Start · Neon Postgres · Better Auth + ABAC ·{" "}
-          </span>
-          <Link to="/admin/login" className="font-medium text-slate-600 hover:underline">
-            Admin Portal
-          </Link>
+          © {new Date().getFullYear()} {branding.siteName}
         </footer>
       </div>
     </RootDocument>

@@ -7,6 +7,7 @@ import {
   useNavigate,
 } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
+import { ForgotPasswordForm } from "@/components/auth/forgot-password-form";
 import { PasswordInput } from "@/components/ui/password-input";
 import { authClient } from "@/lib/auth-client";
 import {
@@ -44,6 +45,7 @@ function AdminLoginPage() {
     null,
   );
   const [resending, setResending] = useState(false);
+  const [viewMode, setViewMode] = useState<"signin" | "forgot">("signin");
 
   const form = useForm({
     defaultValues: {
@@ -140,111 +142,140 @@ function AdminLoginPage() {
 
       <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
         <h1 className="text-center text-lg font-semibold text-slate-900">
-          Admin Sign In
+          {viewMode === "forgot" ? "Forgot Password" : "Admin Sign In"}
         </h1>
 
-        <form onSubmit={handleFormSubmit} noValidate className="space-y-4">
-          <form.Field
-            name="email"
-            validators={{
-              onChange: emailMaxSchema,
-              onBlur: emailSchema,
+        {viewMode === "forgot" ? (
+          <ForgotPasswordForm
+            initialEmail={form.getFieldValue("email")}
+            redirectTo="/reset-password?from=admin"
+            onBackToSignIn={() => {
+              setViewMode("signin");
+              setErrorMessage(null);
+              setInfoMessage(null);
             }}
-          >
-            {(field) => {
-              const fieldError = extractFieldError(field.state.meta.errors);
-              return (
-                <div>
-                  <label
-                    htmlFor="admin-login-email"
-                    className="block text-xs font-semibold text-slate-700"
-                  >
-                    Email Address
-                  </label>
-                  <input
-                    id="admin-login-email"
-                    name={field.name}
-                    type="email"
-                    required
-                    autoComplete="email"
-                    value={field.state.value}
-                    onBlur={field.handleBlur}
-                    onChange={(e) => field.handleChange(e.target.value)}
-                    aria-invalid={Boolean(fieldError)}
-                    className={`mt-1 w-full rounded-lg border px-3 py-2 text-sm focus:outline-none ${
-                      fieldError
-                        ? "border-rose-400 focus:border-rose-600"
-                        : "border-slate-300 focus:border-emerald-600"
-                    }`}
-                    placeholder="you@example.com"
-                  />
-                  {fieldError ? (
-                    <p className="mt-1 text-xs text-rose-600">{fieldError}</p>
-                  ) : null}
-                </div>
-              );
-            }}
-          </form.Field>
-
-          <form.Field
-            name="password"
-            validators={{
-              onChange: passwordMaxSchema,
-            }}
-          >
-            {(field) => {
-              const fieldError = extractFieldError(field.state.meta.errors);
-              return (
-                <PasswordInput
-                  id="admin-login-password"
-                  name={field.name}
-                  label="Password"
-                  value={field.state.value}
-                  onBlur={field.handleBlur}
-                  onChange={field.handleChange}
-                  autoComplete="current-password"
-                  placeholder="Enter password"
-                  error={fieldError}
-                />
-              );
-            }}
-          </form.Field>
-
-          {infoMessage ? (
-            <p className="rounded-lg bg-emerald-50 p-3 text-xs text-emerald-800">
-              {infoMessage}
-            </p>
-          ) : null}
-
-          {errorMessage ? (
-            <p className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">
-              {errorMessage}
-            </p>
-          ) : null}
-
-          <form.Subscribe selector={(state) => state.isSubmitting}>
-            {(isSubmitting) => (
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="w-full rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+          />
+        ) : (
+          <>
+            <form onSubmit={handleFormSubmit} noValidate className="space-y-4">
+              <form.Field
+                name="email"
+                validators={{
+                  onChange: emailMaxSchema,
+                  onBlur: emailSchema,
+                }}
               >
-                {isSubmitting ? "Signing in..." : "Log In"}
-              </button>
-            )}
-          </form.Subscribe>
-        </form>
+                {(field) => {
+                  const fieldError = extractFieldError(field.state.meta.errors);
+                  return (
+                    <div>
+                      <label
+                        htmlFor="admin-login-email"
+                        className="block text-xs font-semibold text-slate-700"
+                      >
+                        Email Address
+                      </label>
+                      <input
+                        id="admin-login-email"
+                        name={field.name}
+                        type="email"
+                        required
+                        autoComplete="email"
+                        value={field.state.value}
+                        onBlur={field.handleBlur}
+                        onChange={(e) => field.handleChange(e.target.value)}
+                        aria-invalid={Boolean(fieldError)}
+                        className={`mt-1 w-full rounded-lg border px-3 py-2 text-sm focus:outline-none ${
+                          fieldError
+                            ? "border-rose-400 focus:border-rose-600"
+                            : "border-slate-300 focus:border-emerald-600"
+                        }`}
+                        placeholder="you@example.com"
+                      />
+                      {fieldError ? (
+                        <p className="mt-1 text-xs text-rose-600">{fieldError}</p>
+                      ) : null}
+                    </div>
+                  );
+                }}
+              </form.Field>
 
-        {verificationEmailTarget ? (
-          <button
-            type="button"
-            disabled={resending}
-            onClick={handleResendVerification}
-            className="w-full rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-          >
-            {resending ? "Sending..." : "Resend verification email"}
-          </button>
-        ) : null}
+              <form.Field
+                name="password"
+                validators={{
+                  onChange: passwordMaxSchema,
+                }}
+              >
+                {(field) => {
+                  const fieldError = extractFieldError(field.state.meta.errors);
+                  return (
+                    <div className="space-y-1.5">
+                      <PasswordInput
+                        id="admin-login-password"
+                        name={field.name}
+                        label="Password"
+                        value={field.state.value}
+                        onBlur={field.handleBlur}
+                        onChange={field.handleChange}
+                        autoComplete="current-password"
+                        placeholder="Enter password"
+                        error={fieldError}
+                      />
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setErrorMessage(null);
+                            setInfoMessage(null);
+                            setViewMode("forgot");
+                          }}
+                          className="text-xs font-medium text-emerald-700 hover:text-emerald-800 hover:underline"
+                        >
+                          Forgot password?
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }}
+              </form.Field>
+
+              {infoMessage ? (
+                <p className="rounded-lg bg-emerald-50 p-3 text-xs text-emerald-800">
+                  {infoMessage}
+                </p>
+              ) : null}
+
+              {errorMessage ? (
+                <p className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">
+                  {errorMessage}
+                </p>
+              ) : null}
+
+              <form.Subscribe selector={(state) => state.isSubmitting}>
+                {(isSubmitting) => (
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="w-full rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    {isSubmitting ? "Signing in..." : "Log In"}
+                  </button>
+                )}
+              </form.Subscribe>
+            </form>
+
+            {verificationEmailTarget ? (
+              <button
+                type="button"
+                disabled={resending}
+                onClick={handleResendVerification}
+                className="w-full rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                {resending ? "Sending..." : "Resend verification email"}
+              </button>
+            ) : null}
+          </>
+        )}
       </div>
 
       <div className="text-center">

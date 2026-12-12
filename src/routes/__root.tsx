@@ -11,7 +11,11 @@ import { DEFAULT_SITE_BRANDING } from "@/lib/validation/branding";
 import { getSiteSettingsFn } from "@/server/functions/branding";
 import appCss from "@/styles/app.css?url";
 
-const STANDALONE_CENTERED_PATHS = new Set(["/admin/login", "/admin/setup"]);
+const STANDALONE_CENTERED_PATHS = new Set([
+  "/admin/login",
+  "/admin/setup",
+  "/reset-password",
+]);
 
 export const Route = createRootRoute({
   loader: async () => {

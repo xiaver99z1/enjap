@@ -10,6 +10,7 @@ import {
   passwordSchema,
   resetPasswordFormSchema,
   setupTokenSchema,
+  validateServerPasswordComplexity,
 } from "../validation/auth";
 import {
   DEFAULT_SITE_BRANDING,
@@ -198,5 +199,35 @@ describe("Auth & Setup Field Validation Schemas", () => {
         confirmNewPassword: "NewStrong1!Pass",
       }).success,
     ).toBe(true);
+  });
+
+  it("enforces server-side password complexity on auth mutation endpoints", () => {
+    expect(
+      validateServerPasswordComplexity("/sign-up/email", "POST", {
+        email: "user@example.com",
+        password: "weakpassword",
+      }),
+    ).toBeTruthy();
+
+    expect(
+      validateServerPasswordComplexity("/reset-password", "POST", {
+        token: "tok",
+        newPassword: "NoSpecialChar123",
+      }),
+    ).toBeTruthy();
+
+    expect(
+      validateServerPasswordComplexity("/change-password", "POST", {
+        currentPassword: "OldStrong1!Pass",
+        newPassword: "StrongNew1!Pass",
+      }),
+    ).toBeNull();
+
+    expect(
+      validateServerPasswordComplexity("/sign-in/email", "POST", {
+        email: "user@example.com",
+        password: "any-existing-password",
+      }),
+    ).toBeNull();
   });
 });

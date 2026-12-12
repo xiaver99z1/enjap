@@ -134,6 +134,46 @@ export const resetPasswordFormSchema = z
     message: "Passwords do not match.",
   });
 
+export function getPasswordFieldForAuthPath(
+  path: string | undefined,
+): "password" | "newPassword" | null {
+  switch (path) {
+    case "/sign-up/email":
+      return "password";
+    case "/reset-password":
+    case "/change-password":
+      return "newPassword";
+    default:
+      return null;
+  }
+}
+
+export function validateServerPasswordComplexity(
+  path: string | undefined,
+  method: string | undefined,
+  body: unknown,
+): string | null {
+  if (method && method.toUpperCase() !== "POST") {
+    return null;
+  }
+  const fieldName = getPasswordFieldForAuthPath(path);
+  if (!fieldName) {
+    return null;
+  }
+  const candidate =
+    body && typeof body === "object"
+      ? (body as Record<string, unknown>)[fieldName]
+      : undefined;
+  const parsed = passwordSchema.safeParse(candidate);
+  if (parsed.success) {
+    return null;
+  }
+  return (
+    parsed.error.issues[0]?.message ??
+    "Password does not meet complexity requirements."
+  );
+}
+
 export const signUpFormSchema = z.object({
   name: fullNameSchema,
   email: emailSchema,

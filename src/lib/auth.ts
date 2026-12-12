@@ -1,5 +1,6 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 import { getDb } from "@/db";
 import * as schema from "@/db/schema";
@@ -8,7 +9,31 @@ import {
   sendVerificationEmailMessage,
 } from "./email";
 import { resolveServerBaseUrl, resolveTrustedOrigins } from "./url";
-import { FIELD_LIMITS } from "./validation/auth";
+import {
+  FIELD_LIMITS,
+  validateServerPasswordComplexity,
+} from "./validation/auth";
+
+/**
+ * Defers Better Auth background work (including password reset & verification emails)
+ * so response latency cannot leak account existence, using Vercel `waitUntil` when present.
+ */
+function runAuthBackgroundTask(promise: Promise<unknown>): void {
+  const safePromise = promise.catch((err) => {
+    console.error("[enjap:auth] Background task failed:", err);
+  });
+  const requestContextSymbol = Symbol.for("@vercel/request-context");
+  const globalWithCtx = globalThis as Record<
+    symbol,
+    { get?: () => { waitUntil?: (task: Promise<unknown>) => void } } | undefined
+  >;
+  const waitUntil = globalWithCtx[requestContextSymbol]?.get?.()?.waitUntil;
+  if (typeof waitUntil === "function") {
+    waitUntil(safePromise);
+    return;
+  }
+  void safePromise;
+}
 
 function createAuth() {
   const secret = process.env.BETTER_AUTH_SECRET;
@@ -26,6 +51,23 @@ function createAuth() {
       provider: "pg",
       schema,
     }),
+    advanced: {
+      backgroundTasks: {
+        handler: runAuthBackgroundTask,
+      },
+    },
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        const errorMessage = validateServerPasswordComplexity(
+          ctx.path,
+          ctx.method,
+          ctx.body,
+        );
+        if (errorMessage) {
+          throw APIError.fromStatus("BAD_REQUEST", { message: errorMessage });
+        }
+      }),
+    },
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: true,

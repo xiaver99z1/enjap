@@ -2,6 +2,7 @@ import { useForm } from "@tanstack/react-form";
 import { Link, createFileRoute, useLoaderData } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { z } from "zod";
+import { CenteredAuthShell } from "@/components/auth/centered-auth-shell";
 import { PasswordInput } from "@/components/ui/password-input";
 import { PasswordRequirements } from "@/components/ui/password-requirements";
 import { authClient } from "@/lib/auth-client";
@@ -72,16 +73,12 @@ function ResetPasswordPage() {
   }
 
   return (
-    <div className="w-full max-w-sm space-y-6">
-      <div className="flex justify-center">
-        <Link to="/" aria-label={branding.siteName}>
-          <img
-            src={branding.logoUrl}
-            alt={branding.siteName}
-            className="h-14 w-auto max-w-[240px] object-contain"
-          />
-        </Link>
-      </div>
+    <CenteredAuthShell
+      branding={branding}
+      maxWidthClassName="max-w-sm"
+      footerTo={returnToAdmin ? "/admin/login" : "/"}
+      footerLabel={returnToAdmin ? "Back to Admin Sign In" : `Go to ${branding.siteName}`}
+    >
 
       <div className="space-y-5 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
         <h1 className="text-center text-lg font-semibold text-slate-900">
@@ -194,14 +191,6 @@ function ResetPasswordPage() {
         )}
       </div>
 
-      <div className="text-center">
-        <Link
-          to={returnToAdmin ? "/admin/login" : "/"}
-          className="text-xs text-slate-500 hover:text-slate-800"
-        >
-          ← Go to {branding.siteName}
-        </Link>
-      </div>
-    </div>
+    </CenteredAuthShell>
   );
 }

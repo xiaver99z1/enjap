@@ -11,11 +11,11 @@ import { DEFAULT_SITE_BRANDING } from "@/lib/validation/branding";
 import { getSiteSettingsFn } from "@/server/functions/branding";
 import appCss from "@/styles/app.css?url";
 
-const STANDALONE_CENTERED_PATHS = new Set([
-  "/admin/login",
-  "/admin/setup",
-  "/reset-password",
-]);
+function normalizePathname(pathname: string): string {
+  return pathname.length > 1 && pathname.endsWith("/")
+    ? pathname.slice(0, -1)
+    : pathname;
+}
 
 export const Route = createRootRoute({
   loader: async () => {
@@ -49,24 +49,15 @@ export const Route = createRootRoute({
 function RootComponent() {
   const { branding } = Route.useLoaderData();
   const pathname = useRouterState({
-    select: (state) => state.location.pathname,
+    select: (state) => normalizePathname(state.location.pathname),
   });
 
-  const isCenteredStandalone = STANDALONE_CENTERED_PATHS.has(pathname);
-  const isAdminSection =
-    pathname === "/admin" || pathname.startsWith("/admin/");
+  const isFullScreenRoute =
+    pathname === "/admin" ||
+    pathname.startsWith("/admin/") ||
+    pathname === "/reset-password";
 
-  if (isCenteredStandalone) {
-    return (
-      <RootDocument>
-        <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 px-4 py-10 text-slate-900">
-          <Outlet />
-        </div>
-      </RootDocument>
-    );
-  }
-
-  if (isAdminSection) {
+  if (isFullScreenRoute) {
     return (
       <RootDocument>
         <Outlet />

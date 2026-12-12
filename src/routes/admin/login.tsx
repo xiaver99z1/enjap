@@ -1,12 +1,13 @@
 import { useForm } from "@tanstack/react-form";
 import {
-  Link,
   createFileRoute,
   redirect,
   useLoaderData,
   useNavigate,
+  useRouter,
 } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
+import { CenteredAuthShell } from "@/components/auth/centered-auth-shell";
 import { ForgotPasswordForm } from "@/components/auth/forgot-password-form";
 import { PasswordInput } from "@/components/ui/password-input";
 import { authClient } from "@/lib/auth-client";
@@ -34,7 +35,9 @@ export const Route = createFileRoute("/admin/login")({
 function AdminLoginPage() {
   const { existingSubject } = Route.useLoaderData();
   const { branding } = useLoaderData({ from: "__root__" });
+  const router = useRouter();
   const navigate = useNavigate();
+  const { refetch } = authClient.useSession();
   const [errorMessage, setErrorMessage] = useState<string | null>(
     existingSubject?.role === "customer"
       ? "This login is restricted to staff and administrator accounts."
@@ -87,7 +90,9 @@ function AdminLoginPage() {
           return;
         }
 
-        await navigate({ to: "/admin" });
+        await refetch();
+        await navigate({ to: "/admin", replace: true });
+        await router.invalidate();
       } catch (err) {
         setErrorMessage(
           err instanceof Error ? err.message : "Authentication request failed.",
@@ -129,17 +134,7 @@ function AdminLoginPage() {
   }
 
   return (
-    <div className="w-full max-w-sm space-y-6">
-      <div className="flex justify-center">
-        <Link to="/" aria-label={branding.siteName}>
-          <img
-            src={branding.logoUrl}
-            alt={branding.siteName}
-            className="h-14 w-auto max-w-[240px] object-contain"
-          />
-        </Link>
-      </div>
-
+    <CenteredAuthShell branding={branding} maxWidthClassName="max-w-sm">
       <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
         <h1 className="text-center text-lg font-semibold text-slate-900">
           {viewMode === "forgot" ? "Forgot Password" : "Admin Sign In"}
@@ -277,12 +272,6 @@ function AdminLoginPage() {
           </>
         )}
       </div>
-
-      <div className="text-center">
-        <Link to="/" className="text-xs text-slate-500 hover:text-slate-800">
-          ← Go to {branding.siteName}
-        </Link>
-      </div>
-    </div>
+    </CenteredAuthShell>
   );
 }

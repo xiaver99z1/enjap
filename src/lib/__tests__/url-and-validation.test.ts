@@ -4,10 +4,13 @@ import {
   FIELD_LIMITS,
   emailSchema,
   evaluatePasswordRequirements,
+  forgotPasswordFormSchema,
   fullNameLiveSchema,
   fullNameSchema,
   passwordSchema,
+  resetPasswordFormSchema,
   setupTokenSchema,
+  validateServerPasswordComplexity,
 } from "../validation/auth";
 import {
   DEFAULT_SITE_BRANDING,
@@ -173,5 +176,58 @@ describe("Auth & Setup Field Validation Schemas", () => {
         currentPassword: "OldStrong1!Pass",
       }).success,
     ).toBe(true);
+  });
+
+  it("validates forgot password email and matching reset password rules", () => {
+    expect(forgotPasswordFormSchema.safeParse({ email: "bad-email" }).success).toBe(
+      false,
+    );
+    expect(
+      forgotPasswordFormSchema.parse({ email: "  Admin@Enjap.com " }),
+    ).toEqual({ email: "admin@enjap.com" });
+
+    expect(
+      resetPasswordFormSchema.safeParse({
+        newPassword: "NewStrong1!Pass",
+        confirmNewPassword: "Different1!Pass",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      resetPasswordFormSchema.safeParse({
+        newPassword: "NewStrong1!Pass",
+        confirmNewPassword: "NewStrong1!Pass",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("enforces server-side password complexity on auth mutation endpoints", () => {
+    expect(
+      validateServerPasswordComplexity("/sign-up/email", "POST", {
+        email: "user@example.com",
+        password: "weakpassword",
+      }),
+    ).toBeTruthy();
+
+    expect(
+      validateServerPasswordComplexity("/reset-password", "POST", {
+        token: "tok",
+        newPassword: "NoSpecialChar123",
+      }),
+    ).toBeTruthy();
+
+    expect(
+      validateServerPasswordComplexity("/change-password", "POST", {
+        currentPassword: "OldStrong1!Pass",
+        newPassword: "StrongNew1!Pass",
+      }),
+    ).toBeNull();
+
+    expect(
+      validateServerPasswordComplexity("/sign-in/email", "POST", {
+        email: "user@example.com",
+        password: "any-existing-password",
+      }),
+    ).toBeNull();
   });
 });

@@ -3,7 +3,10 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 import { getDb } from "@/db";
 import * as schema from "@/db/schema";
-import { sendVerificationEmailMessage } from "./email";
+import {
+  sendPasswordResetEmailMessage,
+  sendVerificationEmailMessage,
+} from "./email";
 import { resolveServerBaseUrl, resolveTrustedOrigins } from "./url";
 import { FIELD_LIMITS } from "./validation/auth";
 
@@ -28,6 +31,13 @@ function createAuth() {
       requireEmailVerification: true,
       minPasswordLength: FIELD_LIMITS.PASSWORD_MIN,
       maxPasswordLength: FIELD_LIMITS.PASSWORD_MAX,
+      sendResetPassword: async ({ user, url }) => {
+        await sendPasswordResetEmailMessage({
+          to: user.email,
+          name: user.name,
+          resetUrl: url,
+        });
+      },
     },
     emailVerification: {
       sendOnSignUp: true,

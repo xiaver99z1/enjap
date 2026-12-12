@@ -4,9 +4,11 @@ import {
   FIELD_LIMITS,
   emailSchema,
   evaluatePasswordRequirements,
+  forgotPasswordFormSchema,
   fullNameLiveSchema,
   fullNameSchema,
   passwordSchema,
+  resetPasswordFormSchema,
   setupTokenSchema,
 } from "../validation/auth";
 import {
@@ -171,6 +173,29 @@ describe("Auth & Setup Field Validation Schemas", () => {
         newPassword: "NewStrong1!Pass",
         confirmNewPassword: "NewStrong1!Pass",
         currentPassword: "OldStrong1!Pass",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("validates forgot password email and matching reset password rules", () => {
+    expect(forgotPasswordFormSchema.safeParse({ email: "bad-email" }).success).toBe(
+      false,
+    );
+    expect(
+      forgotPasswordFormSchema.parse({ email: "  Admin@Enjap.com " }),
+    ).toEqual({ email: "admin@enjap.com" });
+
+    expect(
+      resetPasswordFormSchema.safeParse({
+        newPassword: "NewStrong1!Pass",
+        confirmNewPassword: "Different1!Pass",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      resetPasswordFormSchema.safeParse({
+        newPassword: "NewStrong1!Pass",
+        confirmNewPassword: "NewStrong1!Pass",
       }).success,
     ).toBe(true);
   });

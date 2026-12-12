@@ -1,5 +1,6 @@
 import { useForm } from "@tanstack/react-form";
 import { type FormEvent, useEffect, useState } from "react";
+import { ForgotPasswordForm } from "@/components/auth/forgot-password-form";
 import { PasswordInput } from "@/components/ui/password-input";
 import { PasswordRequirements } from "@/components/ui/password-requirements";
 import { authClient } from "@/lib/auth-client";
@@ -28,7 +29,8 @@ export function FrontAuthModal({
   onClose: () => void;
   onAuthenticated: () => Promise<void>;
 }) {
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [mode, setMode] = useState<"signin" | "signup" | "forgot">("signin");
+  const [forgotInitialEmail, setForgotInitialEmail] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [verificationEmailTarget, setVerificationEmailTarget] = useState<
@@ -145,8 +147,25 @@ export function FrontAuthModal({
         </div>
 
         <div className="mt-5">
-          {mode === "signin" ? (
+          {mode === "forgot" ? (
+            <ForgotPasswordForm
+              initialEmail={forgotInitialEmail}
+              redirectTo="/reset-password"
+              submitButtonClassName="w-full rounded-lg bg-[#028187] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#02696e] disabled:opacity-50"
+              onBackToSignIn={() => {
+                setMode("signin");
+                setErrorMessage(null);
+                setInfoMessage(null);
+              }}
+            />
+          ) : mode === "signin" ? (
             <FrontSignInForm
+              onForgotPassword={(typedEmail) => {
+                setErrorMessage(null);
+                setInfoMessage(null);
+                setForgotInitialEmail(typedEmail);
+                setMode("forgot");
+              }}
               onSuccess={async () => {
                 setErrorMessage(null);
                 setInfoMessage(null);
@@ -206,9 +225,11 @@ export function FrontAuthModal({
 }
 
 function FrontSignInForm({
+  onForgotPassword,
   onSuccess,
   onError,
 }: {
+  onForgotPassword: (typedEmail: string) => void;
   onSuccess: () => Promise<void>;
   onError: (message: string, unverifiedEmail?: string) => void;
 }) {
@@ -306,17 +327,28 @@ function FrontSignInForm({
         {(field) => {
           const fieldError = extractFieldError(field.state.meta.errors);
           return (
-            <PasswordInput
-              id="front-signin-password"
-              name={field.name}
-              label="Password"
-              value={field.state.value}
-              onBlur={field.handleBlur}
-              onChange={field.handleChange}
-              autoComplete="current-password"
-              placeholder="Enter password"
-              error={fieldError}
-            />
+            <div className="space-y-1.5">
+              <PasswordInput
+                id="front-signin-password"
+                name={field.name}
+                label="Password"
+                value={field.state.value}
+                onBlur={field.handleBlur}
+                onChange={field.handleChange}
+                autoComplete="current-password"
+                placeholder="Enter password"
+                error={fieldError}
+              />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => onForgotPassword(form.getFieldValue("email"))}
+                  className="text-xs font-medium text-[#028187] hover:underline"
+                >
+                  Forgot password?
+                </button>
+              </div>
+            </div>
           );
         }}
       </form.Field>

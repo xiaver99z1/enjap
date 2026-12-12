@@ -120,6 +120,20 @@ export const signInFormSchema = z.object({
   password: signInPasswordSchema,
 });
 
+export const forgotPasswordFormSchema = z.object({
+  email: emailSchema,
+});
+
+export const resetPasswordFormSchema = z
+  .object({
+    newPassword: passwordSchema,
+    confirmNewPassword: z.string(),
+  })
+  .refine((data) => data.newPassword === data.confirmNewPassword, {
+    path: ["confirmNewPassword"],
+    message: "Passwords do not match.",
+  });
+
 export const signUpFormSchema = z.object({
   name: fullNameSchema,
   email: emailSchema,

@@ -3,15 +3,22 @@ import {
   createFileRoute,
   redirect,
   useLoaderData,
+  useRouterState,
 } from "@tanstack/react-router";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { getAdminSessionFn } from "@/server/functions/session";
+
+function normalizePathname(pathname: string): string {
+  return pathname.length > 1 && pathname.endsWith("/")
+    ? pathname.slice(0, -1)
+    : pathname;
+}
 
 const STANDALONE_ADMIN_PATHS = new Set(["/admin/login", "/admin/setup"]);
 
 export const Route = createFileRoute("/admin")({
   beforeLoad: async ({ location }) => {
-    if (STANDALONE_ADMIN_PATHS.has(location.pathname)) {
+    if (STANDALONE_ADMIN_PATHS.has(normalizePathname(location.pathname))) {
       return {
         isStandaloneAuth: true as const,
         subject: null,
@@ -30,19 +37,24 @@ export const Route = createFileRoute("/admin")({
       profile: adminSession.profile,
     };
   },
-  loader: ({ context }) => ({
-    isStandaloneAuth: context.isStandaloneAuth,
-    subject: context.subject,
-    profile: context.profile,
-  }),
+  shouldReload: true,
   component: AdminLayoutComponent,
 });
 
 function AdminLayoutComponent() {
-  const { isStandaloneAuth, subject, profile } = Route.useLoaderData();
+  const { isStandaloneAuth, subject, profile } = Route.useRouteContext();
   const { branding } = useLoaderData({ from: "__root__" });
+  const resolvedPathname = useRouterState({
+    select: (state) =>
+      normalizePathname((state.resolvedLocation ?? state.location).pathname),
+  });
 
-  if (isStandaloneAuth || !subject || !profile) {
+  if (
+    STANDALONE_ADMIN_PATHS.has(resolvedPathname) ||
+    isStandaloneAuth ||
+    !subject ||
+    !profile
+  ) {
     return <Outlet />;
   }
 

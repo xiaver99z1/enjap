@@ -1,6 +1,7 @@
 import { useForm } from "@tanstack/react-form";
 import { Link, createFileRoute, redirect, useLoaderData } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
+import { CenteredAuthShell } from "@/components/auth/centered-auth-shell";
 import { PasswordInput } from "@/components/ui/password-input";
 import { PasswordRequirements } from "@/components/ui/password-requirements";
 import {
@@ -84,16 +85,7 @@ function AdminSetupPage() {
   const setupTokenConfigured = status?.setupTokenConfigured ?? false;
 
   return (
-    <div className="w-full max-w-md space-y-6">
-      <div className="flex justify-center">
-        <Link to="/" aria-label={branding.siteName}>
-          <img
-            src={branding.logoUrl}
-            alt={branding.siteName}
-            className="h-14 w-auto max-w-[240px] object-contain"
-          />
-        </Link>
-      </div>
+    <CenteredAuthShell branding={branding} maxWidthClassName="max-w-md">
 
       {error ? (
         <div className="rounded-xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-900">
@@ -288,11 +280,6 @@ function AdminSetupPage() {
         </div>
       )}
 
-      <div className="text-center">
-        <Link to="/" className="text-xs text-slate-500 hover:text-slate-800">
-          ← Go to {branding.siteName}
-        </Link>
-      </div>
-    </div>
+    </CenteredAuthShell>
   );
 }

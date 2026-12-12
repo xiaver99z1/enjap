@@ -1,6 +1,6 @@
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { authClient } from "@/lib/auth-client";
+import { authClient, clearClientSession } from "@/lib/auth-client";
 import type { Subject } from "@/server/authz/policy";
 import type { AdminProfileSummary } from "@/server/functions/session";
 
@@ -59,7 +59,9 @@ export function AdminShell({
   branding: BrandingSummary;
   children: ReactNode;
 }) {
+  const router = useRouter();
   const navigate = useNavigate();
+  const { refetch } = authClient.useSession();
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
@@ -167,7 +169,10 @@ export function AdminShell({
         return;
       }
       setAvatarMenuOpen(false);
-      await navigate({ to: "/admin/login" });
+      clearClientSession();
+      await refetch({ query: { disableCookieCache: true } });
+      await navigate({ to: "/admin/login", replace: true });
+      await router.invalidate();
     } catch (err) {
       setSignOutError(err instanceof Error ? err.message : "Sign-out failed.");
     } finally {

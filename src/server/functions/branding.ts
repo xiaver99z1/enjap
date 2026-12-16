@@ -37,6 +37,8 @@ export const getSiteSettingsFn = createServerFn({ method: "GET" }).handler(async
         siteName: siteSettings.siteName,
         logoUrl: siteSettings.logoUrl,
         faviconUrl: siteSettings.faviconUrl,
+        systemFeeCents: siteSettings.systemFeeCents,
+        minTransactionCents: siteSettings.minTransactionCents,
         promoSlides: siteSettings.promoSlides,
       })
       .from(siteSettings)
@@ -48,6 +50,8 @@ export const getSiteSettingsFn = createServerFn({ method: "GET" }).handler(async
         siteName: DEFAULT_SITE_BRANDING.siteName,
         logoUrl: DEFAULT_SITE_BRANDING.logoUrl,
         faviconUrl: DEFAULT_SITE_BRANDING.faviconUrl,
+        systemFeeCents: DEFAULT_SITE_BRANDING.systemFeeCents,
+        minTransactionCents: DEFAULT_SITE_BRANDING.minTransactionCents,
         promoSlides: DEFAULT_PROMO_SLIDES,
       };
     }
@@ -56,18 +60,22 @@ export const getSiteSettingsFn = createServerFn({ method: "GET" }).handler(async
       siteName: row.siteName,
       logoUrl: row.logoUrl,
       faviconUrl: row.faviconUrl,
+      systemFeeCents: row.systemFeeCents,
+      minTransactionCents: row.minTransactionCents,
       promoSlides:
         row.promoSlides && row.promoSlides.length > 0
           ? row.promoSlides
           : DEFAULT_PROMO_SLIDES,
     };
   } catch (err) {
-    // Allow first-run rendering before the site_settings migration is applied.
+    // Allow first-run rendering before migrations are applied.
     if (isMissingTableError(err)) {
       return {
         siteName: DEFAULT_SITE_BRANDING.siteName,
         logoUrl: DEFAULT_SITE_BRANDING.logoUrl,
         faviconUrl: DEFAULT_SITE_BRANDING.faviconUrl,
+        systemFeeCents: DEFAULT_SITE_BRANDING.systemFeeCents,
+        minTransactionCents: DEFAULT_SITE_BRANDING.minTransactionCents,
         promoSlides: DEFAULT_PROMO_SLIDES,
       };
     }
@@ -98,6 +106,8 @@ export const updateSiteSettingsFn = createServerFn({ method: "POST" })
         siteName: data.siteName,
         logoUrl: data.logoUrl,
         faviconUrl: data.faviconUrl,
+        systemFeeCents: data.systemFeeCents,
+        minTransactionCents: data.minTransactionCents,
         promoSlides: data.promoSlides,
         updatedBy: subject.id,
       })
@@ -107,6 +117,8 @@ export const updateSiteSettingsFn = createServerFn({ method: "POST" })
           siteName: data.siteName,
           logoUrl: data.logoUrl,
           faviconUrl: data.faviconUrl,
+          systemFeeCents: data.systemFeeCents,
+          minTransactionCents: data.minTransactionCents,
           promoSlides: data.promoSlides,
           updatedBy: subject.id,
         },
@@ -115,6 +127,8 @@ export const updateSiteSettingsFn = createServerFn({ method: "POST" })
         siteName: siteSettings.siteName,
         logoUrl: siteSettings.logoUrl,
         faviconUrl: siteSettings.faviconUrl,
+        systemFeeCents: siteSettings.systemFeeCents,
+        minTransactionCents: siteSettings.minTransactionCents,
         promoSlides: siteSettings.promoSlides,
       });
 
@@ -122,6 +136,10 @@ export const updateSiteSettingsFn = createServerFn({ method: "POST" })
       siteName: saved?.siteName ?? DEFAULT_SITE_BRANDING.siteName,
       logoUrl: saved?.logoUrl ?? DEFAULT_SITE_BRANDING.logoUrl,
       faviconUrl: saved?.faviconUrl ?? DEFAULT_SITE_BRANDING.faviconUrl,
+      systemFeeCents:
+        saved?.systemFeeCents ?? DEFAULT_SITE_BRANDING.systemFeeCents,
+      minTransactionCents:
+        saved?.minTransactionCents ?? DEFAULT_SITE_BRANDING.minTransactionCents,
       promoSlides:
         saved?.promoSlides && saved.promoSlides.length > 0
           ? saved.promoSlides

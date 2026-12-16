@@ -1,6 +1,6 @@
 import { useForm } from "@tanstack/react-form";
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
-import { type ChangeEvent, type FormEvent, useState } from "react";
+import { type ChangeEvent, type FormEvent, useEffect, useState } from "react";
 import {
   DEFAULT_PROMO_SLIDES,
   DEFAULT_SITE_BRANDING,
@@ -60,6 +60,8 @@ function AdminBrandingPage() {
       siteName: branding.siteName,
       logoUrl: branding.logoUrl,
       faviconUrl: branding.faviconUrl,
+      systemFeeCents: branding.systemFeeCents,
+      minTransactionCents: branding.minTransactionCents,
       promoSlides: branding.promoSlides.map((slide) => ({
         ...slide,
         highlights: [...slide.highlights],
@@ -134,6 +136,11 @@ function AdminBrandingPage() {
     form.setFieldValue("siteName", DEFAULT_SITE_BRANDING.siteName);
     form.setFieldValue("logoUrl", DEFAULT_SITE_BRANDING.logoUrl);
     form.setFieldValue("faviconUrl", DEFAULT_SITE_BRANDING.faviconUrl);
+    form.setFieldValue("systemFeeCents", DEFAULT_SITE_BRANDING.systemFeeCents);
+    form.setFieldValue(
+      "minTransactionCents",
+      DEFAULT_SITE_BRANDING.minTransactionCents,
+    );
     form.setFieldValue(
       "promoSlides",
       DEFAULT_PROMO_SLIDES.map((s) => ({ ...s, highlights: [...s.highlights] })),
@@ -351,6 +358,47 @@ function AdminBrandingPage() {
                 );
               }}
             </form.Field>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                Checkout System Fee &amp; Minimum Order
+              </h2>
+              <p className="text-xs text-slate-500">
+                Customize the flat system fee per transaction and minimum order subtotal.
+              </p>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <form.Field name="systemFeeCents">
+                {(field) => (
+                  <PesoCentsField
+                    id="branding-system-fee"
+                    label="System Fee (₱)"
+                    cents={field.state.value}
+                    maxPesos={1000}
+                    error={extractFieldError(field.state.meta.errors)}
+                    onChangeCents={field.handleChange}
+                    onBlur={field.handleBlur}
+                  />
+                )}
+              </form.Field>
+
+              <form.Field name="minTransactionCents">
+                {(field) => (
+                  <PesoCentsField
+                    id="branding-min-tx"
+                    label="Minimum Order Subtotal (₱)"
+                    cents={field.state.value}
+                    maxPesos={100000}
+                    error={extractFieldError(field.state.meta.errors)}
+                    onChangeCents={field.handleChange}
+                    onBlur={field.handleBlur}
+                  />
+                )}
+              </form.Field>
+            </div>
           </div>
 
           <form.Field name="promoSlides">
@@ -656,6 +704,71 @@ function AdminBrandingPage() {
           )}
         </form.Subscribe>
       </div>
+    </div>
+  );
+}
+
+function PesoCentsField({
+  id,
+  label,
+  cents,
+  maxPesos,
+  error,
+  onChangeCents,
+  onBlur,
+}: {
+  id: string;
+  label: string;
+  cents: number;
+  maxPesos: number;
+  error: string | null;
+  onChangeCents: (nextCents: number) => void;
+  onBlur: () => void;
+}) {
+  const [rawText, setRawText] = useState(() => (cents / 100).toFixed(2));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setRawText((cents / 100).toFixed(2));
+    }
+  }, [cents, focused]);
+
+  return (
+    <div>
+      <label htmlFor={id} className="block text-xs font-semibold text-slate-700">
+        {label}
+      </label>
+      <input
+        id={id}
+        type="number"
+        step="0.01"
+        min="0"
+        max={maxPesos}
+        value={rawText}
+        onFocus={() => setFocused(true)}
+        onChange={(e) => {
+          const val = e.target.value;
+          setRawText(val);
+          if (val.trim() === "") {
+            onChangeCents(-1);
+            return;
+          }
+          const pesos = Number(val);
+          onChangeCents(
+            Number.isFinite(pesos) ? Math.round(pesos * 100) : -1,
+          );
+        }}
+        onBlur={() => {
+          setFocused(false);
+          onBlur();
+          if (cents >= 0) {
+            setRawText((cents / 100).toFixed(2));
+          }
+        }}
+        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+      />
+      {error ? <p className="mt-1 text-xs text-rose-600">{error}</p> : null}
     </div>
   );
 }

@@ -710,6 +710,38 @@ describe("ABAC Policy Engine", () => {
         ).allowed,
       ).toBe(true);
     });
+
+    it("permits mobile OTP verified customers for cart and orders while requiring email verification for staff", () => {
+      const mobileCustomer = makeSubject({
+        role: "customer",
+        emailVerified: false,
+        phoneNumberVerified: true,
+      });
+      const mobileAdminNoEmail = makeSubject({
+        role: "admin",
+        emailVerified: false,
+        phoneNumberVerified: true,
+      });
+
+      expect(
+        evaluatePolicy(mobileCustomer, "create", {
+          type: "cart",
+          ownerId: mobileCustomer.id,
+        }).allowed,
+      ).toBe(true);
+      expect(
+        evaluatePolicy(mobileCustomer, "create", {
+          type: "order",
+          ownerId: mobileCustomer.id,
+        }).allowed,
+      ).toBe(true);
+      expect(
+        evaluatePolicy(mobileAdminNoEmail, "create", {
+          type: "product",
+          category: "food",
+        }).allowed,
+      ).toBe(false);
+    });
   });
 
   describe("assertAuthorized helper", () => {

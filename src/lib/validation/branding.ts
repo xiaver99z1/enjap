@@ -70,6 +70,8 @@ export const DEFAULT_SITE_BRANDING = {
   siteName: "Enjap",
   logoUrl: "/images/enjap-logo.png",
   faviconUrl: "/favicon.png",
+  systemFeeCents: 1000,
+  minTransactionCents: 6000,
   promoSlides: DEFAULT_PROMO_SLIDES,
 } as const;
 
@@ -180,6 +182,16 @@ export const updateSiteBrandingSchema = z.object({
   siteName: siteNameSchema,
   logoUrl: logoUrlSchema,
   faviconUrl: faviconUrlSchema,
+  systemFeeCents: z
+    .number()
+    .int("System fee must be a whole cent amount.")
+    .min(0, "System fee cannot be negative.")
+    .max(100_000, "System fee cannot exceed ₱1,000.00."),
+  minTransactionCents: z
+    .number()
+    .int("Minimum transaction must be a whole cent amount.")
+    .min(0, "Minimum transaction cannot be negative.")
+    .max(10_000_000, "Minimum transaction is too large."),
   promoSlides: z
     .array(promoSlideSchema)
     .min(1, "Keep at least 1 carousel slide.")

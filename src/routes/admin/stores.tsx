@@ -134,6 +134,11 @@ function AdminStoresPage() {
                     <tr key={store.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3.5 sm:px-6">
                         <p className="font-semibold text-slate-900">{store.name}</p>
+                        {store.description ? (
+                          <p className="mt-0.5 line-clamp-1 max-w-xs text-[11px] text-slate-500">
+                            {store.description}
+                          </p>
+                        ) : null}
                         {store.phone ? (
                           <p className="mt-0.5 text-[11px] text-slate-500">
                             {store.phone}
@@ -236,6 +241,9 @@ function StoreFormModal({
   const isEditing = initialStore !== null;
   const [name, setName] = useState(initialStore?.name ?? "");
   const [slug, setSlug] = useState(initialStore?.slug ?? "");
+  const [description, setDescription] = useState(
+    initialStore?.description ?? "",
+  );
   const [address, setAddress] = useState(initialStore?.address ?? "");
   const [latitudeText, setLatitudeText] = useState(
     initialStore?.latitude != null ? String(initialStore.latitude) : "",
@@ -321,6 +329,7 @@ function StoreFormModal({
       const payload = {
         name,
         slug: slug.trim() ? toSlug(slug) : toSlug(name),
+        description: description.trim() || null,
         address,
         latitude: parsedLat,
         longitude: parsedLng,
@@ -419,6 +428,23 @@ function StoreFormModal({
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#028187] focus:outline-none"
               />
             </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="store-description"
+              className="block text-xs font-semibold text-slate-700"
+            >
+              Description (optional)
+            </label>
+            <textarea
+              id="store-description"
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Home-cooked ulam, lutong-bahay meals, or specialty snacks..."
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#028187] focus:outline-none"
+            />
           </div>
 
           <div>

@@ -9,12 +9,19 @@ import {
   extractFieldError,
   fullNameLiveSchema,
   fullNameSchema,
+  otpCodeSchema,
   passwordMaxSchema,
   passwordSchema,
+  phoneNumberSchema,
   signInPasswordSchema,
 } from "@/lib/validation/auth";
 import { profileDraftSchema, profileUpdateSchema } from "@/lib/validation/profile";
-import { type UserProfileRecord, updateMyProfileFn } from "@/server/functions/profile";
+import type { OrderHistoryEntry } from "@/server/functions/orders";
+import {
+  type UserProfileRecord,
+  updateDeliveryInfoFn,
+  updateMyProfileFn,
+} from "@/server/functions/profile";
 
 function formatKilobytes(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -25,7 +32,13 @@ function getInitial(name: string, email: string): string {
   return source.charAt(0).toUpperCase();
 }
 
-export function ProfileSettings({ profile }: { profile: UserProfileRecord }) {
+export function ProfileSettings({
+  profile,
+  orders,
+}: {
+  profile: UserProfileRecord;
+  orders?: OrderHistoryEntry[];
+}) {
   const router = useRouter();
   const { refetch } = authClient.useSession();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -33,11 +46,16 @@ export function ProfileSettings({ profile }: { profile: UserProfileRecord }) {
   const [savedBaseline, setSavedBaseline] = useState({
     name: profile.name,
     image: profile.image,
+    hasPassword: profile.hasPassword,
   });
 
   useEffect(() => {
-    setSavedBaseline({ name: profile.name, image: profile.image });
-  }, [profile.name, profile.image]);
+    setSavedBaseline({
+      name: profile.name,
+      image: profile.image,
+      hasPassword: profile.hasPassword,
+    });
+  }, [profile.name, profile.image, profile.hasPassword]);
 
   const [avatarMeta, setAvatarMeta] = useState<{
     width: number;
@@ -74,7 +92,32 @@ export function ProfileSettings({ profile }: { profile: UserProfileRecord }) {
         return;
       }
 
-      setConfirmModalOpen(true);
+      if (savedBaseline.hasPassword) {
+        setConfirmModalOpen(true);
+        return;
+      }
+
+      try {
+        const updated = await updateMyProfileFn({
+          data: profileUpdateSchema.parse(parsed),
+        });
+        setSavedBaseline({
+          name: updated.name,
+          image: updated.image,
+          hasPassword: updated.hasPassword,
+        });
+        form.setFieldValue("name", updated.name);
+        form.setFieldValue("image", updated.image);
+        form.setFieldValue("newPassword", "");
+        form.setFieldValue("confirmNewPassword", "");
+        setAvatarMeta(null);
+        setSuccessMessage("Profile updated successfully.");
+        await Promise.all([refetch(), router.invalidate()]);
+      } catch (err) {
+        setFormError(
+          err instanceof Error ? err.message : "Failed to update profile.",
+        );
+      }
     },
   });
 
@@ -121,11 +164,13 @@ export function ProfileSettings({ profile }: { profile: UserProfileRecord }) {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Profile</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+          Profile &amp; Account
+        </h1>
         <p className="mt-1 text-sm text-slate-600">
-          Update your profile photo, full name, or password.
+          Manage your photo, full name, password, mobile number, and delivery address.
         </p>
       </div>
 
@@ -138,7 +183,6 @@ export function ProfileSettings({ profile }: { profile: UserProfileRecord }) {
           selector={(state) => ({
             name: state.values.name,
             image: state.values.image,
-            newPassword: state.values.newPassword,
           })}
         >
           {({ name, image }) => {
@@ -162,10 +206,12 @@ export function ProfileSettings({ profile }: { profile: UserProfileRecord }) {
                     <p className="truncate text-base font-semibold text-slate-900">
                       {name.trim() || profile.name}
                     </p>
-                    <p className="truncate text-xs text-slate-500">{profile.email}</p>
+                    <p className="truncate text-xs text-slate-500">
+                      {profile.phoneNumber ?? profile.email}
+                    </p>
                     {avatarMeta ? (
                       <p className="mt-1 text-xs font-medium text-emerald-700">
-                        Cropped & optimized ({avatarMeta.width}×{avatarMeta.height},{" "}
+                        Cropped &amp; optimized ({avatarMeta.width}×{avatarMeta.height},{" "}
                         {formatKilobytes(avatarMeta.approxBytes)})
                       </p>
                     ) : null}
@@ -270,7 +316,9 @@ export function ProfileSettings({ profile }: { profile: UserProfileRecord }) {
 
         <div className="space-y-4 border-t border-slate-200 pt-5">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">Change password</h2>
+            <h2 className="text-sm font-semibold text-slate-900">
+              {savedBaseline.hasPassword ? "Change password" : "Set account password"}
+            </h2>
             <p className="text-xs text-slate-500">
               Leave blank if you only want to update your name or photo.
             </p>
@@ -392,6 +440,15 @@ export function ProfileSettings({ profile }: { profile: UserProfileRecord }) {
         </form.Subscribe>
       </form>
 
+      <MobileAndAddressSection
+        profile={profile}
+        onUpdated={async () => {
+          await Promise.all([refetch(), router.invalidate()]);
+        }}
+      />
+
+      {orders ? <TransactionHistorySection orders={orders} /> : null}
+
       {confirmModalOpen ? (
         <ConfirmPasswordModal
           pendingChanges={[
@@ -414,6 +471,7 @@ export function ProfileSettings({ profile }: { profile: UserProfileRecord }) {
             setSavedBaseline({
               name: updated.name,
               image: updated.image,
+              hasPassword: updated.hasPassword,
             });
             form.setFieldValue("name", updated.name);
             form.setFieldValue("image", updated.image);
@@ -427,6 +485,425 @@ export function ProfileSettings({ profile }: { profile: UserProfileRecord }) {
         />
       ) : null}
     </div>
+  );
+}
+
+function MobileAndAddressSection({
+  profile,
+  onUpdated,
+}: {
+  profile: UserProfileRecord;
+  onUpdated: () => Promise<void>;
+}) {
+  const [phoneInput, setPhoneInput] = useState(profile.phoneNumber ?? "");
+  const [otpInput, setOtpInput] = useState("");
+  const [otpSentTo, setOtpSentTo] = useState<string | null>(null);
+  const [sendingOtp, setSendingOtp] = useState(false);
+  const [verifyingOtp, setVerifyingOtp] = useState(false);
+  const [phoneMsg, setPhoneMsg] = useState<string | null>(null);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
+
+  const [deliveryAddress, setDeliveryAddress] = useState(
+    profile.deliveryAddress ?? "",
+  );
+  const [deliveryNotes, setDeliveryNotes] = useState(
+    profile.deliveryNotes ?? "",
+  );
+  const [latText, setLatText] = useState(
+    profile.latitude !== null ? String(profile.latitude) : "",
+  );
+  const [lngText, setLngText] = useState(
+    profile.longitude !== null ? String(profile.longitude) : "",
+  );
+  const [locating, setLocating] = useState(false);
+  const [savingDelivery, setSavingDelivery] = useState(false);
+  const [deliveryMsg, setDeliveryMsg] = useState<string | null>(null);
+  const [deliveryError, setDeliveryError] = useState<string | null>(null);
+
+  async function handleSendOtp() {
+    setPhoneError(null);
+    setPhoneMsg(null);
+    const parsed = phoneNumberSchema.safeParse(phoneInput);
+    if (!parsed.success) {
+      setPhoneError(parsed.error.issues[0]?.message ?? "Enter a valid mobile number.");
+      return;
+    }
+
+    if (
+      profile.phoneNumberVerified &&
+      profile.phoneNumber === parsed.data
+    ) {
+      setPhoneMsg("This mobile number is already verified on your account.");
+      return;
+    }
+
+    setSendingOtp(true);
+    try {
+      const res = await authClient.phoneNumber.sendOtp({
+        phoneNumber: parsed.data,
+      });
+      if (res.error) {
+        setPhoneError(res.error.message ?? "Failed to send OTP.");
+        return;
+      }
+      setOtpSentTo(parsed.data);
+      setPhoneMsg(`OTP sent to ${parsed.data}. Enter the 6-digit code to verify.`);
+    } catch (err) {
+      setPhoneError(err instanceof Error ? err.message : "Failed to send OTP.");
+    } finally {
+      setSendingOtp(false);
+    }
+  }
+
+  async function handleVerifyPhoneOtp(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPhoneError(null);
+    setPhoneMsg(null);
+    if (!otpSentTo) {
+      setPhoneError("Send an OTP code first.");
+      return;
+    }
+    const parsedOtp = otpCodeSchema.safeParse(otpInput);
+    if (!parsedOtp.success) {
+      setPhoneError(parsedOtp.error.issues[0]?.message ?? "Enter the 6-digit OTP.");
+      return;
+    }
+
+    setVerifyingOtp(true);
+    try {
+      const res = await authClient.phoneNumber.verify({
+        phoneNumber: otpSentTo,
+        code: parsedOtp.data,
+        updatePhoneNumber: true,
+        disableSession: true,
+      });
+      if (res.error) {
+        const rawMsg = res.error.message ?? "Invalid OTP code.";
+        if (
+          rawMsg.toLowerCase().includes("already") ||
+          rawMsg.toLowerCase().includes("unique") ||
+          rawMsg.toLowerCase().includes("duplicate")
+        ) {
+          setPhoneError("That mobile number is already registered to another account.");
+        } else {
+          setPhoneError(rawMsg);
+        }
+        return;
+      }
+      setOtpSentTo(null);
+      setOtpInput("");
+      setPhoneInput(otpSentTo);
+      setPhoneMsg("Mobile number registered and verified.");
+      await onUpdated();
+    } catch (err) {
+      const rawMsg =
+        err instanceof Error ? err.message : "Failed to verify mobile OTP.";
+      setPhoneError(
+        rawMsg.toLowerCase().includes("unique") ||
+          rawMsg.toLowerCase().includes("duplicate")
+          ? "That mobile number is already registered to another account."
+          : rawMsg,
+      );
+    } finally {
+      setVerifyingOtp(false);
+    }
+  }
+
+  function handlePinLocation() {
+    setDeliveryError(null);
+    if (!navigator.geolocation) {
+      setDeliveryError("Geolocation is not supported in this browser.");
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setLatText(String(lat));
+        setLngText(String(lng));
+        if (!deliveryAddress.trim()) {
+          setDeliveryAddress(`Pinned delivery location (${lat}, ${lng})`);
+        }
+        setLocating(false);
+      },
+      (err) => {
+        setDeliveryError(err.message || "Unable to fetch location.");
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 10_000 },
+    );
+  }
+
+  async function handleSaveDelivery(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setDeliveryError(null);
+    setDeliveryMsg(null);
+    setSavingDelivery(true);
+
+    try {
+      const lat = latText.trim().length > 0 ? Number(latText) : null;
+      const lng = lngText.trim().length > 0 ? Number(lngText) : null;
+      if (lat !== null && (!Number.isFinite(lat) || lat < -90 || lat > 90)) {
+        throw new Error("Latitude must be between -90 and 90.");
+      }
+      if (lng !== null && (!Number.isFinite(lng) || lng < -180 || lng > 180)) {
+        throw new Error("Longitude must be between -180 and 180.");
+      }
+      if ((lat === null) !== (lng === null)) {
+        throw new Error("Enter both latitude and longitude, or leave both blank.");
+      }
+
+      await updateDeliveryInfoFn({
+        data: {
+          deliveryAddress: deliveryAddress.trim() || null,
+          deliveryNotes: deliveryNotes.trim() || null,
+          latitude: lat,
+          longitude: lng,
+        },
+      });
+      setDeliveryMsg("Delivery address and location saved.");
+      await onUpdated();
+    } catch (err) {
+      setDeliveryError(
+        err instanceof Error ? err.message : "Failed to save delivery info.",
+      );
+    } finally {
+      setSavingDelivery(false);
+    }
+  }
+
+  return (
+    <div className="grid gap-6 md:grid-cols-2">
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">Mobile Number</h2>
+            <p className="text-xs text-slate-500">
+              Used for SMS OTP login and rider contact.
+            </p>
+          </div>
+          {profile.phoneNumberVerified ? (
+            <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+              Verified
+            </span>
+          ) : null}
+        </div>
+
+        <div className="space-y-3">
+          <input
+            type="tel"
+            value={phoneInput}
+            onChange={(e) => setPhoneInput(e.target.value)}
+            placeholder="09171234567 or +639171234567"
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#028187] focus:outline-none"
+          />
+          <button
+            type="button"
+            disabled={sendingOtp}
+            onClick={() => void handleSendOtp()}
+            className="rounded-lg border border-[#028187] bg-teal-50 px-3.5 py-2 text-xs font-semibold text-[#028187] hover:bg-teal-100 disabled:opacity-50"
+          >
+            {sendingOtp ? "Sending OTP..." : otpSentTo ? "Resend OTP" : "Send Verification OTP"}
+          </button>
+        </div>
+
+        {otpSentTo ? (
+          <form onSubmit={(e) => void handleVerifyPhoneOtp(e)} className="flex gap-2">
+            <input
+              type="text"
+              inputMode="numeric"
+              value={otpInput}
+              onChange={(e) => setOtpInput(e.target.value)}
+              placeholder="6-digit OTP"
+              className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold tracking-widest focus:border-[#028187] focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={verifyingOtp}
+              className="rounded-lg bg-[#028187] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#02696e] disabled:opacity-50"
+            >
+              {verifyingOtp ? "Verifying..." : "Verify"}
+            </button>
+          </form>
+        ) : null}
+
+        {phoneMsg ? (
+          <p className="rounded-lg bg-emerald-50 p-2.5 text-xs text-emerald-800">{phoneMsg}</p>
+        ) : null}
+        {phoneError ? (
+          <p className="rounded-lg bg-rose-50 p-2.5 text-xs text-rose-700">{phoneError}</p>
+        ) : null}
+      </div>
+
+      <form
+        onSubmit={(e) => void handleSaveDelivery(e)}
+        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">
+              Delivery Address &amp; Info
+            </h2>
+            <p className="text-xs text-slate-500">
+              Saved for faster checkout and sorting nearby stores.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={locating}
+            onClick={handlePinLocation}
+            className="text-[11px] font-semibold text-[#028187] hover:underline disabled:opacity-50"
+          >
+            {locating ? "Pinning..." : "Use My Location"}
+          </button>
+        </div>
+
+        <div>
+          <label
+            htmlFor="delivery-address-input"
+            className="block text-xs font-semibold text-slate-700"
+          >
+            Street Address
+          </label>
+          <textarea
+            id="delivery-address-input"
+            rows={2}
+            value={deliveryAddress}
+            onChange={(e) => setDeliveryAddress(e.target.value)}
+            placeholder="House #, Street, Barangay, City"
+            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-[#028187] focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="delivery-notes-input"
+            className="block text-xs font-semibold text-slate-700"
+          >
+            Additional Delivery Info (optional)
+          </label>
+          <input
+            id="delivery-notes-input"
+            type="text"
+            value={deliveryNotes}
+            onChange={(e) => setDeliveryNotes(e.target.value)}
+            placeholder="Near landmark, gate code, call upon arrival"
+            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-[#028187] focus:outline-none"
+          />
+        </div>
+
+        {deliveryMsg ? (
+          <p className="rounded-lg bg-emerald-50 p-2.5 text-xs text-emerald-800">{deliveryMsg}</p>
+        ) : null}
+        {deliveryError ? (
+          <p className="rounded-lg bg-rose-50 p-2.5 text-xs text-rose-700">{deliveryError}</p>
+        ) : null}
+
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={savingDelivery}
+            className="rounded-lg bg-[#028187] px-4 py-2 text-xs font-semibold text-white hover:bg-[#02696e] disabled:opacity-50"
+          >
+            {savingDelivery ? "Saving..." : "Save Address"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function TransactionHistorySection({ orders }: { orders: OrderHistoryEntry[] }) {
+  return (
+    <section className="space-y-4">
+      <div>
+        <h2 className="text-lg font-bold text-slate-900">
+          Transaction History ({orders.length})
+        </h2>
+        <p className="text-xs text-slate-500">
+          All past orders placed on your account.
+        </p>
+      </div>
+
+      {orders.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-xs text-slate-500">
+          You have not placed any orders yet.
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {orders.map((order) => (
+            <div
+              key={order.id}
+              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 text-xs">
+                <div>
+                  <span className="font-bold text-slate-900">
+                    Order #{order.id.slice(0, 8).toUpperCase()}
+                  </span>
+                  <span className="ml-2 text-slate-500">
+                    {new Date(order.createdAt).toLocaleString()}
+                  </span>
+                </div>
+                <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-semibold capitalize text-[#028187]">
+                  {order.status}
+                </span>
+              </div>
+
+              <ul className="divide-y divide-slate-100 text-xs">
+                {order.items.map((item) => (
+                  <li
+                    key={item.id}
+                    className="flex items-center justify-between gap-3 py-2"
+                  >
+                    <div className="flex items-center gap-3">
+                      {item.imageUrl ? (
+                        <img
+                          src={item.imageUrl}
+                          alt={item.productName}
+                          className="h-10 w-10 rounded-lg object-cover ring-1 ring-slate-200"
+                        />
+                      ) : null}
+                      <div>
+                        <p className="font-semibold text-slate-900">
+                          {item.productName}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Qty {item.quantity} × ₱
+                          {(item.unitPriceCents / 100).toFixed(2)}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="font-semibold text-slate-900">
+                      ₱{((item.unitPriceCents * item.quantity) / 100).toFixed(2)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="flex flex-col justify-between gap-2 border-t border-slate-100 pt-3 text-xs sm:flex-row sm:items-end">
+                <div className="text-slate-500">
+                  {order.deliveryAddress ? (
+                    <p>Delivered to: {order.deliveryAddress}</p>
+                  ) : null}
+                  {order.contactPhone ? <p>Phone: {order.contactPhone}</p> : null}
+                </div>
+                <div className="space-y-0.5 text-right">
+                  <p className="text-slate-500">
+                    Subtotal: ₱{(order.subtotalCents / 100).toFixed(2)} · System Fee: ₱
+                    {(order.systemFeeCents / 100).toFixed(2)}
+                  </p>
+                  <p className="text-sm font-bold text-slate-900">
+                    Total: ₱{(order.totalCents / 100).toFixed(2)}
+                  </p>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 

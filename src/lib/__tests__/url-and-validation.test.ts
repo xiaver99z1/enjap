@@ -7,7 +7,9 @@ import {
   forgotPasswordFormSchema,
   fullNameLiveSchema,
   fullNameSchema,
+  otpCodeSchema,
   passwordSchema,
+  phoneNumberSchema,
   resetPasswordFormSchema,
   setupTokenSchema,
   validateServerPasswordComplexity,
@@ -24,9 +26,11 @@ import {
 import {
   buildGoogleMapsEmbedUrl,
   buildGoogleMapsSearchUrl,
+  haversineDistanceKm,
   storeCreateSchema,
   storeUpdateSchema,
 } from "../validation/stores";
+import { deliveryInfoSchema } from "../validation/profile";
 import { userGovernanceFormSchema } from "../validation/users";
 import {
   AVATAR_LIMITS,
@@ -288,5 +292,29 @@ describe("Auth & Setup Field Validation Schemas", () => {
     expect(isSafeProductImageDataUrl("data:image/svg+xml;base64,AAAA")).toBe(
       false,
     );
+  });
+
+  it("normalizes PH mobile numbers, validates OTP/delivery info, and calculates store distance", () => {
+    expect(phoneNumberSchema.parse("0917 123 4567")).toBe("+639171234567");
+    expect(phoneNumberSchema.parse("+639171234567")).toBe("+639171234567");
+    expect(phoneNumberSchema.safeParse("123").success).toBe(false);
+
+    expect(otpCodeSchema.safeParse("123456").success).toBe(true);
+    expect(otpCodeSchema.safeParse("12ab").success).toBe(false);
+
+    expect(
+      deliveryInfoSchema.safeParse({
+        deliveryAddress: "123 Rizal Ave, Manila",
+        deliveryNotes: "Yellow gate",
+        latitude: 14.5995,
+        longitude: 120.9842,
+      }).success,
+    ).toBe(true);
+
+    // Distance from point to itself is 0, Manila to QC (~8-12 km)
+    expect(haversineDistanceKm(14.5995, 120.9842, 14.5995, 120.9842)).toBe(0);
+    const distKm = haversineDistanceKm(14.5995, 120.9842, 14.676, 121.0437);
+    expect(distKm).toBeGreaterThan(8);
+    expect(distKm).toBeLessThan(15);
   });
 });

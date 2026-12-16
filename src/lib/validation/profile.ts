@@ -87,9 +87,25 @@ export const profileDraftSchema = z
 export const profileUpdateSchema = z
   .object({
     ...profilePasswordFieldsShape,
-    currentPassword: signInPasswordSchema,
+    currentPassword: signInPasswordSchema.optional(),
   })
   .superRefine(validateOptionalPasswordChange);
 
+export const deliveryInfoSchema = z.object({
+  deliveryAddress: z
+    .string()
+    .trim()
+    .max(300, "Delivery address must be at most 300 characters.")
+    .nullable(),
+  deliveryNotes: z
+    .string()
+    .trim()
+    .max(300, "Delivery notes must be at most 300 characters.")
+    .nullable(),
+  latitude: z.number().finite().min(-90).max(90).nullable(),
+  longitude: z.number().finite().min(-180).max(180).nullable(),
+});
+
 export type ProfileDraftInput = z.infer<typeof profileDraftSchema>;
 export type ProfileUpdateInput = z.infer<typeof profileUpdateSchema>;
+export type DeliveryInfoInput = z.infer<typeof deliveryInfoSchema>;

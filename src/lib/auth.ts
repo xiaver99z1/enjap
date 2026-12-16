@@ -1,6 +1,7 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
+import { phoneNumber } from "better-auth/plugins";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 import { getDb } from "@/db";
 import * as schema from "@/db/schema";
@@ -8,9 +9,11 @@ import {
   sendPasswordResetEmailMessage,
   sendVerificationEmailMessage,
 } from "./email";
+import { sendSmsOtpMessage } from "./sms";
 import { resolveServerBaseUrl, resolveTrustedOrigins } from "./url";
 import {
   FIELD_LIMITS,
+  normalizePhoneNumber,
   validateServerPasswordComplexity,
 } from "./validation/auth";
 
@@ -58,6 +61,17 @@ function createAuth() {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        if (
+          ctx.path?.startsWith("/phone-number") &&
+          ctx.body &&
+          typeof ctx.body === "object" &&
+          "phoneNumber" in ctx.body &&
+          typeof ctx.body.phoneNumber === "string"
+        ) {
+          (ctx.body as Record<string, unknown>).phoneNumber =
+            normalizePhoneNumber(ctx.body.phoneNumber);
+        }
+
         const errorMessage = validateServerPasswordComplexity(
           ctx.path,
           ctx.method,
@@ -123,9 +137,55 @@ function createAuth() {
           defaultValue: false,
           input: false,
         },
+        deliveryAddress: {
+          type: "string",
+          required: false,
+          input: false,
+        },
+        deliveryNotes: {
+          type: "string",
+          required: false,
+          input: false,
+        },
+        latitude: {
+          type: "number",
+          required: false,
+          input: false,
+        },
+        longitude: {
+          type: "number",
+          required: false,
+          input: false,
+        },
       },
     },
     plugins: [
+      phoneNumber({
+        otpLength: 6,
+        expiresIn: 300,
+        allowedAttempts: 5,
+        phoneNumberValidator: (value) =>
+          /^\+[1-9]\d{7,14}$/.test(normalizePhoneNumber(value)),
+        sendOTP: async ({ phoneNumber: target, code }) => {
+          await sendSmsOtpMessage({
+            phoneNumber: target,
+            code,
+            purpose: "signin",
+          });
+        },
+        sendPasswordResetOTP: async ({ phoneNumber: target, code }) => {
+          await sendSmsOtpMessage({
+            phoneNumber: target,
+            code,
+            purpose: "reset",
+          });
+        },
+        signUpOnVerification: {
+          getTempEmail: (phone) =>
+            `${phone.replace(/[^0-9]/g, "")}@phone.enjap.local`,
+          getTempName: () => "Enjap Customer",
+        },
+      }),
       // Must remain the final plugin so TanStack Start cookie mutations apply cleanly.
       tanstackStartCookies(),
     ],

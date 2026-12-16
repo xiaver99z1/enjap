@@ -40,7 +40,10 @@ function AdminCategoriesPage() {
         "Home-cooked lutong-bahay ulam, merienda, and street food delivered straight to customers.",
       totalProducts: foodItems.length,
       activeProducts: foodItems.filter((i) => i.product.isActive).length,
-      totalStock: foodItems.reduce((sum, i) => sum + i.product.stockQty, 0),
+      totalStock: foodItems.reduce(
+        (sum, i) => sum + (i.product.stockQty ?? 0),
+        0,
+      ),
       badgeClass: "bg-amber-50 text-amber-800 border-amber-200",
     },
     {
@@ -50,7 +53,10 @@ function AdminCategoriesPage() {
         "Affordable stationery, notebooks, bond paper, folders, and everyday workspace packs.",
       totalProducts: officeItems.length,
       activeProducts: officeItems.filter((i) => i.product.isActive).length,
-      totalStock: officeItems.reduce((sum, i) => sum + i.product.stockQty, 0),
+      totalStock: officeItems.reduce(
+        (sum, i) => sum + (i.product.stockQty ?? 0),
+        0,
+      ),
       badgeClass: "bg-sky-50 text-sky-700 border-sky-200",
     },
   ] as const;

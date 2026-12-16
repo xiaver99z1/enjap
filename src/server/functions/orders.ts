@@ -90,7 +90,7 @@ export const createOrderFn = createServerFn({ method: "POST" })
       }
 
       const product = entry.products;
-      if (product.stockQty < item.quantity) {
+      if (product.stockQty !== null && product.stockQty < item.quantity) {
         throw new Error(`Insufficient stock for '${product.name}'.`);
       }
 

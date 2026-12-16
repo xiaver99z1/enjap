@@ -15,6 +15,7 @@ interface NavItem {
     | "/admin"
     | "/admin/users"
     | "/admin/branding"
+    | "/admin/stores"
     | "/admin/categories"
     | "/admin/catalog";
   label: string;
@@ -129,6 +130,12 @@ export function AdminShell({
       label: "CMS",
       visible: isAdminOrSuper,
       icon: <CmsIcon />,
+    },
+    {
+      to: "/admin/stores",
+      label: "Stores",
+      visible: isCatalogStaff,
+      icon: <StoreIcon />,
     },
     {
       to: "/admin/categories",
@@ -521,6 +528,16 @@ function ProductsIcon() {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4">
       <path strokeLinecap="round" strokeLinejoin="round" d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
       <path strokeLinecap="round" strokeLinejoin="round" d="m3.29 7 8.71 5 8.71-5M12 22V12" />
+    </svg>
+  );
+}
+
+function StoreIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3 9l1.5-5h15L21 9" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M5 12v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8" />
     </svg>
   );
 }

@@ -2,6 +2,7 @@ import type { PromoSlideConfig } from "@/lib/validation/branding";
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  doublePrecision,
   integer,
   jsonb,
   pgEnum,
@@ -134,7 +135,24 @@ export const verification = pgTable("verification", {
     .notNull(),
 });
 
-// --- Catalog & Multi-Vertical Product Detail Tables ---
+// --- Stores, Catalog & Multi-Vertical Product Detail Tables ---
+
+export const stores = pgTable("stores", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  name: text("name").notNull(),
+  slug: text("slug").notNull().unique(),
+  address: text("address").notNull(),
+  latitude: doublePrecision("latitude"),
+  longitude: doublePrecision("longitude"),
+  googleMapsUrl: text("google_maps_url"),
+  phone: text("phone"),
+  isActive: boolean("is_active").default(true).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull(),
+});
 
 export const products = pgTable("products", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -142,8 +160,11 @@ export const products = pgTable("products", {
   name: text("name").notNull(),
   description: text("description").notNull(),
   category: productCategoryEnum("category").notNull(),
+  storeId: uuid("store_id").references(() => stores.id, { onDelete: "set null" }),
+  imageUrl: text("image_url"),
+  imageKey: text("image_key"),
   priceCents: integer("price_cents").notNull(),
-  stockQty: integer("stock_qty").default(0).notNull(),
+  stockQty: integer("stock_qty"),
   isActive: boolean("is_active").default(true).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true })
@@ -272,5 +293,6 @@ export const siteSettings = pgTable("site_settings", {
 });
 
 export type UserRecord = typeof user.$inferSelect;
+export type StoreRecord = typeof stores.$inferSelect;
 export type ProductRecord = typeof products.$inferSelect;
 export type SiteSettingsRecord = typeof siteSettings.$inferSelect;

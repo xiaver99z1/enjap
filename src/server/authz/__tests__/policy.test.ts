@@ -673,6 +673,43 @@ describe("ABAC Policy Engine", () => {
         evaluatePolicy(superadmin, "update", { type: "site_settings", id: "default" }).allowed,
       ).toBe(true);
     });
+
+    it("enforces store ABAC read/write rules and allows null optional stock purchases", () => {
+      const customer = makeSubject({ role: "customer" });
+      const inventoryManager = makeSubject({ role: "inventory_manager" });
+
+      expect(
+        evaluatePolicy(null, "read", { type: "store", isActive: true }).allowed,
+      ).toBe(true);
+      expect(
+        evaluatePolicy(null, "read", { type: "store", isActive: false }).allowed,
+      ).toBe(false);
+      expect(
+        evaluatePolicy(customer, "create", { type: "store" }).allowed,
+      ).toBe(false);
+      expect(
+        evaluatePolicy(inventoryManager, "create", { type: "store" }).allowed,
+      ).toBe(true);
+      expect(
+        evaluatePolicy(inventoryManager, "update", { type: "store", id: "store-1" }).allowed,
+      ).toBe(true);
+
+      // Optional/untracked stockQty (null) allows purchase of eligible food item
+      expect(
+        evaluatePolicy(
+          customer,
+          "purchase",
+          {
+            type: "product",
+            category: "food",
+            isActive: true,
+            stockQty: null,
+            perishable: true,
+          },
+          { shippingCountry: "PH" },
+        ).allowed,
+      ).toBe(true);
+    });
   });
 
   describe("assertAuthorized helper", () => {

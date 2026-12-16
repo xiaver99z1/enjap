@@ -1,6 +1,6 @@
 import { useForm } from "@tanstack/react-form";
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
-import { type ChangeEvent, type FormEvent, useState } from "react";
+import { type ChangeEvent, type FormEvent, useEffect, useState } from "react";
 import {
   DEFAULT_PROMO_SLIDES,
   DEFAULT_SITE_BRANDING,
@@ -373,60 +373,29 @@ function AdminBrandingPage() {
             <div className="grid gap-4 sm:grid-cols-2">
               <form.Field name="systemFeeCents">
                 {(field) => (
-                  <div>
-                    <label
-                      htmlFor="branding-system-fee"
-                      className="block text-xs font-semibold text-slate-700"
-                    >
-                      System Fee (₱)
-                    </label>
-                    <input
-                      id="branding-system-fee"
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      max="1000"
-                      value={(field.state.value / 100).toFixed(2)}
-                      onChange={(e) => {
-                        const pesos = Number(e.target.value);
-                        field.handleChange(
-                          Number.isFinite(pesos) && pesos >= 0
-                            ? Math.round(pesos * 100)
-                            : 0,
-                        );
-                      }}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
-                    />
-                  </div>
+                  <PesoCentsField
+                    id="branding-system-fee"
+                    label="System Fee (₱)"
+                    cents={field.state.value}
+                    maxPesos={1000}
+                    error={extractFieldError(field.state.meta.errors)}
+                    onChangeCents={field.handleChange}
+                    onBlur={field.handleBlur}
+                  />
                 )}
               </form.Field>
 
               <form.Field name="minTransactionCents">
                 {(field) => (
-                  <div>
-                    <label
-                      htmlFor="branding-min-tx"
-                      className="block text-xs font-semibold text-slate-700"
-                    >
-                      Minimum Order Subtotal (₱)
-                    </label>
-                    <input
-                      id="branding-min-tx"
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={(field.state.value / 100).toFixed(2)}
-                      onChange={(e) => {
-                        const pesos = Number(e.target.value);
-                        field.handleChange(
-                          Number.isFinite(pesos) && pesos >= 0
-                            ? Math.round(pesos * 100)
-                            : 0,
-                        );
-                      }}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
-                    />
-                  </div>
+                  <PesoCentsField
+                    id="branding-min-tx"
+                    label="Minimum Order Subtotal (₱)"
+                    cents={field.state.value}
+                    maxPesos={100000}
+                    error={extractFieldError(field.state.meta.errors)}
+                    onChangeCents={field.handleChange}
+                    onBlur={field.handleBlur}
+                  />
                 )}
               </form.Field>
             </div>
@@ -735,6 +704,71 @@ function AdminBrandingPage() {
           )}
         </form.Subscribe>
       </div>
+    </div>
+  );
+}
+
+function PesoCentsField({
+  id,
+  label,
+  cents,
+  maxPesos,
+  error,
+  onChangeCents,
+  onBlur,
+}: {
+  id: string;
+  label: string;
+  cents: number;
+  maxPesos: number;
+  error: string | null;
+  onChangeCents: (nextCents: number) => void;
+  onBlur: () => void;
+}) {
+  const [rawText, setRawText] = useState(() => (cents / 100).toFixed(2));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setRawText((cents / 100).toFixed(2));
+    }
+  }, [cents, focused]);
+
+  return (
+    <div>
+      <label htmlFor={id} className="block text-xs font-semibold text-slate-700">
+        {label}
+      </label>
+      <input
+        id={id}
+        type="number"
+        step="0.01"
+        min="0"
+        max={maxPesos}
+        value={rawText}
+        onFocus={() => setFocused(true)}
+        onChange={(e) => {
+          const val = e.target.value;
+          setRawText(val);
+          if (val.trim() === "") {
+            onChangeCents(-1);
+            return;
+          }
+          const pesos = Number(val);
+          onChangeCents(
+            Number.isFinite(pesos) ? Math.round(pesos * 100) : -1,
+          );
+        }}
+        onBlur={() => {
+          setFocused(false);
+          onBlur();
+          if (cents >= 0) {
+            setRawText((cents / 100).toFixed(2));
+          }
+        }}
+        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+      />
+      {error ? <p className="mt-1 text-xs text-rose-600">{error}</p> : null}
     </div>
   );
 }

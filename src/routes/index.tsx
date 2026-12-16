@@ -55,22 +55,36 @@ function HomePage() {
   const [userCoords, setUserCoords] = useState<{
     lat: number;
     lng: number;
+    source: "gps" | "profile";
   } | null>(null);
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
 
   useEffect(() => {
     const user = session?.user as
-      | { latitude?: number | null; longitude?: number | null }
+      | { id?: string; latitude?: number | null; longitude?: number | null }
       | undefined;
-    if (
-      !userCoords &&
-      typeof user?.latitude === "number" &&
-      typeof user?.longitude === "number"
-    ) {
-      setUserCoords({ lat: user.latitude, lng: user.longitude });
+
+    if (!user?.id) {
+      setUserCoords((prev) => (prev?.source === "profile" ? null : prev));
+      return;
     }
-  }, [session?.user, userCoords]);
+
+    if (
+      typeof user.latitude === "number" &&
+      typeof user.longitude === "number"
+    ) {
+      const profileLat = user.latitude;
+      const profileLng = user.longitude;
+      setUserCoords((prev) =>
+        prev?.source === "gps"
+          ? prev
+          : { lat: profileLat, lng: profileLng, source: "profile" },
+      );
+    } else {
+      setUserCoords((prev) => (prev?.source === "profile" ? null : prev));
+    }
+  }, [session?.user]);
 
   function handleFindNearby() {
     setLocationError(null);
@@ -84,6 +98,7 @@ function HomePage() {
         setUserCoords({
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
+          source: "gps",
         });
         setLocating(false);
       },

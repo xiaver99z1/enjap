@@ -13,7 +13,7 @@ import { sendSmsOtpMessage } from "./sms";
 import { resolveServerBaseUrl, resolveTrustedOrigins } from "./url";
 import {
   FIELD_LIMITS,
-  phoneNumberSchema,
+  normalizePhoneNumber,
   validateServerPasswordComplexity,
 } from "./validation/auth";
 
@@ -61,6 +61,17 @@ function createAuth() {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        if (
+          ctx.path?.startsWith("/phone-number") &&
+          ctx.body &&
+          typeof ctx.body === "object" &&
+          "phoneNumber" in ctx.body &&
+          typeof ctx.body.phoneNumber === "string"
+        ) {
+          (ctx.body as Record<string, unknown>).phoneNumber =
+            normalizePhoneNumber(ctx.body.phoneNumber);
+        }
+
         const errorMessage = validateServerPasswordComplexity(
           ctx.path,
           ctx.method,
@@ -154,7 +165,7 @@ function createAuth() {
         expiresIn: 300,
         allowedAttempts: 5,
         phoneNumberValidator: (value) =>
-          phoneNumberSchema.safeParse(value).success,
+          /^\+[1-9]\d{7,14}$/.test(normalizePhoneNumber(value)),
         sendOTP: async ({ phoneNumber: target, code }) => {
           await sendSmsOtpMessage({
             phoneNumber: target,

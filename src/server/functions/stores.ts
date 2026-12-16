@@ -9,6 +9,7 @@ import {
   toSlug,
 } from "@/lib/validation/stores";
 import { assertAuthorized } from "@/server/authz/assert";
+import { evaluatePolicy } from "@/server/authz/policy";
 import { getSessionSubject } from "@/server/authz/session";
 import { buildProductMediaPath } from "@/server/storage/r2";
 
@@ -68,11 +69,14 @@ export const getStoreWithProductsFn = createServerFn({ method: "GET" })
       return null;
     }
 
-    assertAuthorized(subject, "read", {
+    const decision = evaluatePolicy(subject, "read", {
       type: "store",
       id: store.id,
       isActive: store.isActive,
     });
+    if (!decision.allowed) {
+      return null;
+    }
 
     const storeProducts = await db
       .select()

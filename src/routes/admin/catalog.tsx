@@ -34,7 +34,7 @@ export const Route = createFileRoute("/admin/catalog")({
   loader: async () => {
     const [items, storeList] = await Promise.all([
       listProductsFn({ data: { includeInactive: true } }),
-      listStoresFn({ data: { includeInactive: false } }),
+      listStoresFn({ data: { includeInactive: true } }),
     ]);
     return {
       items: items.filter((entry) => entry.product.category !== "medicine"),
@@ -300,11 +300,23 @@ function ProductFormModal({
   const initialCategory: "food" | "office_supplies" =
     initialProduct?.category === "office_supplies" ? "office_supplies" : "food";
 
+  const selectableStores = useMemo(
+    () =>
+      stores.filter(
+        (s) => s.isActive || (isEditing && s.id === initialProduct?.storeId),
+      ),
+    [isEditing, initialProduct?.storeId, stores],
+  );
+  const activeStores = useMemo(
+    () => stores.filter((s) => s.isActive),
+    [stores],
+  );
+
   const [category, setCategory] = useState<"food" | "office_supplies">(
     initialCategory,
   );
   const [storeId, setStoreId] = useState<string>(
-    initialProduct?.storeId ?? stores[0]?.id ?? "",
+    initialProduct?.storeId ?? activeStores[0]?.id ?? "",
   );
   const [name, setName] = useState(initialProduct?.name ?? "");
   const [slug, setSlug] = useState(initialProduct?.slug ?? "");
@@ -345,13 +357,13 @@ function ProductFormModal({
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !submitting) {
+      if (event.key === "Escape" && !submitting && !processingImage) {
         onClose();
       }
     }
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, submitting]);
+  }, [onClose, processingImage, submitting]);
 
   const previewImageUrl =
     pendingImageDataUrl ??
@@ -499,7 +511,7 @@ function ProductFormModal({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !submitting) {
+        if (e.target === e.currentTarget && !submitting && !processingImage) {
           onClose();
         }
       }}
@@ -523,9 +535,10 @@ function ProductFormModal({
           </div>
           <button
             type="button"
+            disabled={submitting || processingImage}
             aria-label="Close product modal"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50"
           >
             ✕
           </button>
@@ -543,9 +556,13 @@ function ProductFormModal({
               <select
                 id="product-category"
                 value={category}
-                onChange={(e) =>
-                  setCategory(e.target.value as "food" | "office_supplies")
-                }
+                onChange={(e) => {
+                  const nextCat = e.target.value as "food" | "office_supplies";
+                  setCategory(nextCat);
+                  if (nextCat === "food" && !storeId) {
+                    setStoreId(activeStores[0]?.id ?? "");
+                  }
+                }}
                 className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#028187] focus:outline-none"
               >
                 <option value="food">Carenderia / Food</option>
@@ -570,7 +587,7 @@ function ProductFormModal({
                     Manage stores →
                   </Link>
                 </div>
-                {stores.length === 0 ? (
+                {selectableStores.length === 0 ? (
                   <p className="mt-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
                     No active stores yet. Add a store first.
                   </p>
@@ -583,9 +600,9 @@ function ProductFormModal({
                     className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#028187] focus:outline-none"
                   >
                     <option value="">Select a store...</option>
-                    {stores.map((s) => (
+                    {selectableStores.map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.name}
+                        {s.isActive ? s.name : `${s.name} (Hidden)`}
                       </option>
                     ))}
                   </select>
@@ -820,7 +837,7 @@ function ProductFormModal({
           <div className="flex items-center justify-end gap-2 pt-2">
             <button
               type="button"
-              disabled={submitting}
+              disabled={submitting || processingImage}
               onClick={onClose}
               className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
@@ -831,7 +848,7 @@ function ProductFormModal({
               disabled={
                 submitting ||
                 processingImage ||
-                (category === "food" && stores.length === 0)
+                (category === "food" && selectableStores.length === 0)
               }
               className="min-h-[40px] rounded-lg bg-[#028187] px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#02696e] disabled:opacity-50"
             >

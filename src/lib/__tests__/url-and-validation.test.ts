@@ -25,6 +25,7 @@ import {
   buildGoogleMapsEmbedUrl,
   buildGoogleMapsSearchUrl,
   storeCreateSchema,
+  storeUpdateSchema,
 } from "../validation/stores";
 import { userGovernanceFormSchema } from "../validation/users";
 import {
@@ -264,6 +265,19 @@ describe("Auth & Setup Field Validation Schemas", () => {
         longitude: 120.9794,
       }).success,
     ).toBe(true);
+
+    expect(
+      storeUpdateSchema.safeParse({
+        storeId: "11111111-1111-4111-8111-111111111111",
+        isActive: false,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      storeUpdateSchema.safeParse({
+        storeId: "11111111-1111-4111-8111-111111111111",
+      }).success,
+    ).toBe(false);
 
     expect(optionalStockQtySchema.safeParse(null).success).toBe(true);
     expect(optionalStockQtySchema.safeParse(undefined).success).toBe(true);

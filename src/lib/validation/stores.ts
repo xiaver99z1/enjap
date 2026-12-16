@@ -64,7 +64,7 @@ const optionalCoordinate = (min: number, max: number, label: string) =>
     .nullable()
     .optional();
 
-export const storeCreateSchema = z.object({
+const storeBaseShape = {
   name: z
     .string()
     .trim()
@@ -73,9 +73,7 @@ export const storeCreateSchema = z.object({
   slug: z
     .string()
     .trim()
-    .max(120, "Slug must be at most 120 characters.")
-    .optional()
-    .default(""),
+    .max(120, "Slug must be at most 120 characters."),
   address: z
     .string()
     .trim()
@@ -90,20 +88,41 @@ export const storeCreateSchema = z.object({
       (val) => val.length === 0 || isSafeHttpUrl(val),
       "Google Maps URL must start with https:// or http://.",
     )
-    .nullable()
-    .optional(),
+    .nullable(),
   phone: z
     .string()
     .trim()
     .max(40, "Phone number must be at most 40 characters.")
-    .nullable()
-    .optional(),
-  isActive: z.boolean().optional().default(true),
+    .nullable(),
+  isActive: z.boolean(),
+};
+
+export const storeCreateSchema = z.object({
+  ...storeBaseShape,
+  slug: storeBaseShape.slug.optional().default(""),
+  googleMapsUrl: storeBaseShape.googleMapsUrl.optional(),
+  phone: storeBaseShape.phone.optional(),
+  isActive: storeBaseShape.isActive.optional().default(true),
 });
 
-export const storeUpdateSchema = storeCreateSchema.extend({
-  storeId: z.string().uuid("Invalid store ID."),
-});
+export const storeUpdateSchema = z
+  .object(storeBaseShape)
+  .partial()
+  .extend({
+    storeId: z.string().uuid("Invalid store ID."),
+  })
+  .refine(
+    (v) =>
+      v.name !== undefined ||
+      v.slug !== undefined ||
+      v.address !== undefined ||
+      v.latitude !== undefined ||
+      v.longitude !== undefined ||
+      v.googleMapsUrl !== undefined ||
+      v.phone !== undefined ||
+      v.isActive !== undefined,
+    { message: "Provide at least one store field to update." },
+  );
 
 export type StoreCreateInput = z.infer<typeof storeCreateSchema>;
 export type StoreUpdateInput = z.infer<typeof storeUpdateSchema>;

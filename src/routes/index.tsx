@@ -50,6 +50,7 @@ function HomePage() {
       const haystack = [
         entry.product.name,
         entry.product.description,
+        entry.store?.isActive ? entry.store.name : "",
         entry.officeSupply?.brand ?? "",
         entry.officeSupply?.sku ?? "",
         ...(entry.food?.allergens ?? []),
@@ -147,12 +148,13 @@ function HomePage() {
           ) : (
             <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
               {filteredItems.map(({ product, store, officeSupply }) => {
-                const storeMapsUrl = store
-                  ? (store.googleMapsUrl ??
+                const visibleStore = store && store.isActive ? store : null;
+                const storeMapsUrl = visibleStore
+                  ? (visibleStore.googleMapsUrl ??
                     buildGoogleMapsSearchUrl(
-                      store.address,
-                      store.latitude,
-                      store.longitude,
+                      visibleStore.address,
+                      visibleStore.latitude,
+                      visibleStore.longitude,
                     ))
                   : null;
 
@@ -190,10 +192,10 @@ function HomePage() {
                         {product.description}
                       </p>
 
-                      {store ? (
+                      {visibleStore ? (
                         <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-slate-600">
                           <span className="font-medium text-slate-800">
-                            {store.name}
+                            {visibleStore.name}
                           </span>
                           {storeMapsUrl ? (
                             <a

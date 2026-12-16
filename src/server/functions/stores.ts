@@ -4,7 +4,6 @@ import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, stores } from "@/db";
 import {
-  buildGoogleMapsSearchUrl,
   storeCreateSchema,
   storeUpdateSchema,
   toSlug,
@@ -55,10 +54,10 @@ export const createStoreFn = createServerFn({ method: "POST" })
       throw new Error("Store slug must contain at least 2 alphanumeric characters.");
     }
 
-    const resolvedMapsUrl =
+    const customMapsUrl =
       data.googleMapsUrl && data.googleMapsUrl.length > 0
         ? data.googleMapsUrl
-        : buildGoogleMapsSearchUrl(data.address, data.latitude, data.longitude);
+        : null;
 
     const db = getDb();
     const [created] = await db
@@ -69,7 +68,7 @@ export const createStoreFn = createServerFn({ method: "POST" })
         address: data.address,
         latitude: data.latitude ?? null,
         longitude: data.longitude ?? null,
-        googleMapsUrl: resolvedMapsUrl,
+        googleMapsUrl: customMapsUrl,
         phone: data.phone && data.phone.length > 0 ? data.phone : null,
         isActive: data.isActive,
       })
@@ -95,7 +94,7 @@ export const updateStoreFn = createServerFn({ method: "POST" })
 
     const db = getDb();
     const [existing] = await db
-      .select({ id: stores.id })
+      .select()
       .from(stores)
       .where(eq(stores.id, data.storeId))
       .limit(1);
@@ -104,28 +103,41 @@ export const updateStoreFn = createServerFn({ method: "POST" })
       throw new Error("Store not found.");
     }
 
-    const slug = toSlug(data.slug || data.name);
-    if (slug.length < 2) {
-      throw new Error("Store slug must contain at least 2 alphanumeric characters.");
-    }
+    const patch: Partial<typeof stores.$inferInsert> = {
+      updatedAt: new Date(),
+    };
 
-    const resolvedMapsUrl =
-      data.googleMapsUrl && data.googleMapsUrl.length > 0
-        ? data.googleMapsUrl
-        : buildGoogleMapsSearchUrl(data.address, data.latitude, data.longitude);
+    if (data.name !== undefined) patch.name = data.name;
+    if (data.slug !== undefined || data.name !== undefined) {
+      const slugSource =
+        data.slug && data.slug.length > 0
+          ? data.slug
+          : (data.name ?? existing.name);
+      const nextSlug = toSlug(slugSource);
+      if (nextSlug.length < 2) {
+        throw new Error(
+          "Store slug must contain at least 2 alphanumeric characters.",
+        );
+      }
+      patch.slug = nextSlug;
+    }
+    if (data.address !== undefined) patch.address = data.address;
+    if (data.latitude !== undefined) patch.latitude = data.latitude;
+    if (data.longitude !== undefined) patch.longitude = data.longitude;
+    if (data.googleMapsUrl !== undefined) {
+      patch.googleMapsUrl =
+        data.googleMapsUrl && data.googleMapsUrl.length > 0
+          ? data.googleMapsUrl
+          : null;
+    }
+    if (data.phone !== undefined) {
+      patch.phone = data.phone && data.phone.length > 0 ? data.phone : null;
+    }
+    if (data.isActive !== undefined) patch.isActive = data.isActive;
 
     const [updated] = await db
       .update(stores)
-      .set({
-        name: data.name,
-        slug,
-        address: data.address,
-        latitude: data.latitude ?? null,
-        longitude: data.longitude ?? null,
-        googleMapsUrl: resolvedMapsUrl,
-        phone: data.phone && data.phone.length > 0 ? data.phone : null,
-        isActive: data.isActive,
-      })
+      .set(patch)
       .where(eq(stores.id, data.storeId))
       .returning();
 

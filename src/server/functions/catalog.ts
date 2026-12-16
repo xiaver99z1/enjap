@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { and, desc, eq } from "drizzle-orm";
+import crypto from "node:crypto";
 import { z } from "zod";
 import {
   foodDetails,
@@ -63,7 +64,13 @@ export const listProductsFn = createServerFn({ method: "GET" })
 
     return rows.map((row) => ({
       product: row.products,
-      store: row.stores,
+      // Never leak inactive store details (address/phone/coords) or store phone numbers in public listings.
+      store:
+        row.stores && (includeInactive || row.stores.isActive)
+          ? includeInactive
+            ? row.stores
+            : { ...row.stores, phone: null }
+          : null,
       medicine: row.medicine_details,
       food: row.food_details,
       officeSupply: row.office_supply_details,
@@ -148,12 +155,15 @@ export const createProductFn = createServerFn({ method: "POST" })
 
     if (data.category === "food") {
       const [storeRow] = await db
-        .select({ id: stores.id })
+        .select({ id: stores.id, isActive: stores.isActive })
         .from(stores)
         .where(eq(stores.id, data.storeId))
         .limit(1);
       if (!storeRow) {
         throw new Error("Selected store was not found.");
+      }
+      if (!storeRow.isActive) {
+        throw new Error("Selected store is inactive. Choose an active store.");
       }
     }
 
@@ -161,36 +171,34 @@ export const createProductFn = createServerFn({ method: "POST" })
       ? await uploadProductImageToR2(data.imageDataUrl, data.slug)
       : null;
 
-    try {
-      const [created] = await db
-        .insert(products)
-        .values({
-          slug: data.slug,
-          name: data.name,
-          description: data.description,
-          category: data.category,
-          storeId:
-            data.category === "food"
-              ? data.storeId
-              : data.category === "office_supplies"
-                ? (data.storeId ?? null)
-                : null,
-          imageUrl: uploadedImage?.url ?? null,
-          imageKey: uploadedImage?.key ?? null,
-          priceCents: data.priceCents,
-          stockQty: data.stockQty ?? null,
-          isActive: true,
-        })
-        .returning();
+    const productId = crypto.randomUUID();
+    const insertProductQuery = db
+      .insert(products)
+      .values({
+        id: productId,
+        slug: data.slug,
+        name: data.name,
+        description: data.description,
+        category: data.category,
+        storeId:
+          data.category === "food"
+            ? data.storeId
+            : data.category === "office_supplies"
+              ? (data.storeId ?? null)
+              : null,
+        imageUrl: uploadedImage?.url ?? null,
+        imageKey: uploadedImage?.key ?? null,
+        priceCents: data.priceCents,
+        stockQty: data.stockQty ?? null,
+        isActive: true,
+      })
+      .returning();
 
-      if (!created) {
-        throw new Error("Failed to insert product record.");
-      }
-
+    const insertDetailQuery = (() => {
       switch (data.category) {
         case "medicine":
-          await db.insert(medicineDetails).values({
-            productId: created.id,
+          return db.insert(medicineDetails).values({
+            productId,
             requiresPrescription: data.requiresPrescription,
             ageRestricted: data.ageRestricted,
             minAge: data.minAge ?? null,
@@ -200,10 +208,9 @@ export const createProductFn = createServerFn({ method: "POST" })
             expiryDate: new Date(data.expiryDate),
             controlledSchedule: data.controlledSchedule ?? null,
           });
-          break;
         case "food":
-          await db.insert(foodDetails).values({
-            productId: created.id,
+          return db.insert(foodDetails).values({
+            productId,
             perishable: data.perishable,
             expiryDate: data.expiryDate
               ? new Date(data.expiryDate)
@@ -212,10 +219,9 @@ export const createProductFn = createServerFn({ method: "POST" })
             storageRequirement: data.storageRequirement,
             shippingZones: data.shippingZones.map((z) => z.toUpperCase()),
           });
-          break;
         case "office_supplies":
-          await db.insert(officeSupplyDetails).values({
-            productId: created.id,
+          return db.insert(officeSupplyDetails).values({
+            productId,
             sku: data.sku,
             brand: data.brand,
             unitPackSize: data.unitPackSize,
@@ -223,9 +229,18 @@ export const createProductFn = createServerFn({ method: "POST" })
             minBulkQty: data.minBulkQty ?? null,
             departmentEligible: data.departmentEligible,
           });
-          break;
       }
+    })();
 
+    try {
+      const [insertedRows] = await db.batch([
+        insertProductQuery,
+        insertDetailQuery,
+      ]);
+      const created = insertedRows[0];
+      if (!created) {
+        throw new Error("Failed to insert product record.");
+      }
       return created;
     } catch (err) {
       if (uploadedImage) {
@@ -322,12 +337,38 @@ export const updateProductFn = createServerFn({ method: "POST" })
         throw new Error("Select a store for food items.");
       }
       const [storeRow] = await db
-        .select({ id: stores.id })
+        .select({ id: stores.id, isActive: stores.isActive })
         .from(stores)
         .where(eq(stores.id, nextStoreId))
         .limit(1);
       if (!storeRow) {
         throw new Error("Selected store was not found.");
+      }
+      const isAssigningNewStore =
+        storeRow.id !== existing.storeId || existing.category !== "food";
+      if (!storeRow.isActive && isAssigningNewStore) {
+        throw new Error("Selected store is inactive. Choose an active store.");
+      }
+    }
+
+    // Validate office_supplies detail completeness before touching R2 or DB.
+    let existingOffice: typeof officeSupplyDetails.$inferSelect | undefined;
+    const shouldMutateOfficeDetails =
+      nextCategory === "office_supplies" &&
+      (data.sku !== undefined ||
+        data.brand !== undefined ||
+        data.unitPackSize !== undefined ||
+        data.category === "office_supplies");
+
+    if (shouldMutateOfficeDetails) {
+      [existingOffice] = await db
+        .select()
+        .from(officeSupplyDetails)
+        .where(eq(officeSupplyDetails.productId, existing.id))
+        .limit(1);
+
+      if (!existingOffice && (!data.sku || !data.brand)) {
+        throw new Error("SKU and Brand are required for office supplies.");
       }
     }
 
@@ -336,7 +377,9 @@ export const updateProductFn = createServerFn({ method: "POST" })
       ? await uploadProductImageToR2(data.imageDataUrl, nextSlug || existing.slug)
       : null;
 
-    const patch: Partial<typeof products.$inferInsert> = {};
+    const patch: Partial<typeof products.$inferInsert> = {
+      updatedAt: new Date(),
+    };
     if (data.category !== undefined) patch.category = data.category;
     if (data.storeId !== undefined || data.category !== undefined) {
       patch.storeId = nextStoreId;
@@ -355,17 +398,16 @@ export const updateProductFn = createServerFn({ method: "POST" })
       patch.imageKey = null;
     }
 
+    const updateProductQuery = db
+      .update(products)
+      .set(patch)
+      .where(eq(products.id, existing.id))
+      .returning();
+
     let updated: typeof products.$inferSelect | undefined;
     try {
-      const [row] = await db
-        .update(products)
-        .set(patch)
-        .where(eq(products.id, existing.id))
-        .returning();
-      updated = row;
-
-      if (nextCategory === "food") {
-        await db
+      if (nextCategory === "food" && data.category === "food") {
+        const upsertFoodQuery = db
           .insert(foodDetails)
           .values({
             productId: existing.id,
@@ -376,41 +418,61 @@ export const updateProductFn = createServerFn({ method: "POST" })
             shippingZones: ["PH"],
           })
           .onConflictDoNothing({ target: foodDetails.productId });
-      } else if (
-        nextCategory === "office_supplies" &&
-        (data.sku !== undefined ||
-          data.brand !== undefined ||
-          data.unitPackSize !== undefined ||
-          data.category === "office_supplies")
-      ) {
-        const [existingOffice] = await db
-          .select()
-          .from(officeSupplyDetails)
-          .where(eq(officeSupplyDetails.productId, existing.id))
-          .limit(1);
+        const deleteOfficeQuery = db
+          .delete(officeSupplyDetails)
+          .where(eq(officeSupplyDetails.productId, existing.id));
 
-        if (existingOffice) {
-          await db
-            .update(officeSupplyDetails)
-            .set({
-              sku: data.sku ?? existingOffice.sku,
-              brand: data.brand ?? existingOffice.brand,
-              unitPackSize: data.unitPackSize ?? existingOffice.unitPackSize,
-            })
-            .where(eq(officeSupplyDetails.productId, existing.id));
-        } else {
-          if (!data.sku || !data.brand) {
-            throw new Error("SKU and Brand are required for office supplies.");
-          }
-          await db.insert(officeSupplyDetails).values({
+        const [updatedRows] = await db.batch([
+          updateProductQuery,
+          upsertFoodQuery,
+          deleteOfficeQuery,
+        ]);
+        updated = updatedRows[0];
+      } else if (shouldMutateOfficeDetails) {
+        const nextSku = data.sku ?? existingOffice?.sku ?? "";
+        const nextBrand = data.brand ?? existingOffice?.brand ?? "";
+        const nextPack =
+          data.unitPackSize ?? existingOffice?.unitPackSize ?? 1;
+
+        const upsertOfficeQuery = db
+          .insert(officeSupplyDetails)
+          .values({
             productId: existing.id,
-            sku: data.sku,
-            brand: data.brand,
-            unitPackSize: data.unitPackSize ?? 1,
+            sku: nextSku,
+            brand: nextBrand,
+            unitPackSize: nextPack,
             bulkEligible: true,
             departmentEligible: true,
+          })
+          .onConflictDoUpdate({
+            target: officeSupplyDetails.productId,
+            set: {
+              sku: nextSku,
+              brand: nextBrand,
+              unitPackSize: nextPack,
+            },
           });
+
+        if (data.category === "office_supplies" && existing.category !== "office_supplies") {
+          const deleteFoodQuery = db
+            .delete(foodDetails)
+            .where(eq(foodDetails.productId, existing.id));
+          const [updatedRows] = await db.batch([
+            updateProductQuery,
+            upsertOfficeQuery,
+            deleteFoodQuery,
+          ]);
+          updated = updatedRows[0];
+        } else {
+          const [updatedRows] = await db.batch([
+            updateProductQuery,
+            upsertOfficeQuery,
+          ]);
+          updated = updatedRows[0];
         }
+      } else {
+        const [updatedRows] = await db.batch([updateProductQuery]);
+        updated = updatedRows[0];
       }
     } catch (err) {
       if (newUpload) {

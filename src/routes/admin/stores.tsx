@@ -54,13 +54,6 @@ function AdminStoresPage() {
       await updateStoreFn({
         data: {
           storeId: store.id,
-          name: store.name,
-          slug: store.slug,
-          address: store.address,
-          latitude: store.latitude,
-          longitude: store.longitude,
-          googleMapsUrl: store.googleMapsUrl,
-          phone: store.phone,
           isActive: !store.isActive,
         },
       });
@@ -381,9 +374,10 @@ function StoreFormModal({
           </div>
           <button
             type="button"
+            disabled={submitting}
             aria-label="Close store dialog"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50"
           >
             ✕
           </button>

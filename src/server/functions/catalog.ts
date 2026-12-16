@@ -19,6 +19,7 @@ import { toSlug } from "@/lib/validation/stores";
 import { assertAuthorized } from "@/server/authz/assert";
 import { getSessionSubject } from "@/server/authz/session";
 import {
+  buildProductMediaPath,
   deleteProductImageFromR2,
   uploadProductImageToR2,
 } from "@/server/storage/r2";
@@ -63,7 +64,12 @@ export const listProductsFn = createServerFn({ method: "GET" })
       .orderBy(desc(products.createdAt));
 
     return rows.map((row) => ({
-      product: row.products,
+      product: {
+        ...row.products,
+        imageUrl: row.products.imageKey
+          ? buildProductMediaPath(row.products.imageKey)
+          : row.products.imageUrl,
+      },
       // Never leak inactive store details (address/phone/coords) or store phone numbers in public listings.
       store:
         row.stores && (includeInactive || row.stores.isActive)

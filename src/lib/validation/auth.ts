@@ -15,6 +15,34 @@ export const FIELD_LIMITS = {
   SETUP_TOKEN_MAX: 256,
 } as const;
 
+/**
+ * Normalizes PH local (09XXXXXXXXX / 639XXXXXXXXX) and E.164 mobile numbers cleanly.
+ */
+export function normalizePhoneNumber(raw: string): string {
+  const cleaned = raw.trim().replace(/[\s().-]/g, "");
+  if (/^09\d{9}$/.test(cleaned)) {
+    return `+63${cleaned.slice(1)}`;
+  }
+  if (/^639\d{9}$/.test(cleaned)) {
+    return `+${cleaned}`;
+  }
+  return cleaned;
+}
+
+export const phoneNumberSchema = z
+  .string()
+  .trim()
+  .transform(normalizePhoneNumber)
+  .refine(
+    (val) => /^\+[1-9]\d{7,14}$/.test(val),
+    "Enter a valid mobile number (e.g., 09171234567 or +639171234567).",
+  );
+
+export const otpCodeSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{6}$/, "Enter the 6-digit OTP code.");
+
 export const fullNameSchema = z
   .string()
   .trim()

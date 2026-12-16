@@ -35,6 +35,7 @@ export interface Subject {
   role: Role;
   accountStatus: AccountStatus;
   emailVerified: boolean;
+  phoneNumberVerified?: boolean;
   ageVerified: boolean;
   pharmacistLicenseVerified: boolean;
   mfaVerified?: boolean;
@@ -480,8 +481,12 @@ export function evaluatePolicy(
   const isSelfProfileRead =
     resource.type === "user" && action === "read" && targetId === subject.id;
 
-  // Email verification gate: unverified users cannot mutate, purchase, or read privileged resources.
-  if (subject.emailVerified !== true) {
+  // Verification gate: verified email is always required for staff; customers may verify via email or mobile OTP.
+  const hasVerifiedContact =
+    subject.emailVerified === true ||
+    (subject.role === "customer" && subject.phoneNumberVerified === true);
+
+  if (!hasVerifiedContact) {
     if (isSelfProfileRead) {
       return allow("Unverified user may read their own basic profile.");
     }

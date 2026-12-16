@@ -65,6 +65,12 @@ export const user = pgTable(
     email: text("email").notNull().unique(),
     emailVerified: boolean("email_verified").default(false).notNull(),
     image: text("image"),
+    phoneNumber: text("phone_number").unique(),
+    phoneNumberVerified: boolean("phone_number_verified").default(false).notNull(),
+    deliveryAddress: text("delivery_address"),
+    deliveryNotes: text("delivery_notes"),
+    latitude: doublePrecision("latitude"),
+    longitude: doublePrecision("longitude"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .defaultNow()
@@ -141,6 +147,7 @@ export const stores = pgTable("stores", {
   id: uuid("id").defaultRandom().primaryKey(),
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
+  description: text("description"),
   address: text("address").notNull(),
   latitude: doublePrecision("latitude"),
   longitude: doublePrecision("longitude"),
@@ -255,7 +262,12 @@ export const orders = pgTable("orders", {
     .references(() => user.id, { onDelete: "restrict" }),
   status: orderStatusEnum("status").default("pending").notNull(),
   shippingCountry: text("shipping_country").notNull(),
+  subtotalCents: integer("subtotal_cents").default(0).notNull(),
+  systemFeeCents: integer("system_fee_cents").default(0).notNull(),
   totalCents: integer("total_cents").notNull(),
+  deliveryAddress: text("delivery_address"),
+  contactPhone: text("contact_phone"),
+  notes: text("notes"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .defaultNow()
@@ -284,6 +296,8 @@ export const siteSettings = pgTable("site_settings", {
   siteName: text("site_name").default("Enjap").notNull(),
   logoUrl: text("logo_url").default("/images/enjap-logo.png").notNull(),
   faviconUrl: text("favicon_url").default("/favicon.png").notNull(),
+  systemFeeCents: integer("system_fee_cents").default(1000).notNull(),
+  minTransactionCents: integer("min_transaction_cents").default(6000).notNull(),
   promoSlides: jsonb("promo_slides").$type<PromoSlideConfig[]>(),
   updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at", { withTimezone: true })

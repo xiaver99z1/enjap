@@ -50,6 +50,7 @@ export async function getSessionSubject(headers: Headers): Promise<Subject | nul
     role: parseRole(user.role),
     accountStatus: parseAccountStatus(user.accountStatus),
     emailVerified: user.emailVerified === true,
+    phoneNumberVerified: user.phoneNumberVerified === true,
     ageVerified: user.ageVerified === true,
     pharmacistLicenseVerified: user.pharmacistLicenseVerified === true,
     mfaVerified: false,

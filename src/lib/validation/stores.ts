@@ -42,6 +42,22 @@ export function buildGoogleMapsEmbedUrl(
   return `https://maps.google.com/maps?q=${encodeURIComponent(query)}&z=15&output=embed`;
 }
 
+export function haversineDistanceKm(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number,
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 export function isSafeHttpUrl(raw: string): boolean {
   const value = raw.trim();
   if (!value || value.length > 2048) {
@@ -74,6 +90,11 @@ const storeBaseShape = {
     .string()
     .trim()
     .max(120, "Slug must be at most 120 characters."),
+  description: z
+    .string()
+    .trim()
+    .max(1000, "Description must be at most 1000 characters.")
+    .nullable(),
   address: z
     .string()
     .trim()
@@ -100,6 +121,7 @@ const storeBaseShape = {
 export const storeCreateSchema = z.object({
   ...storeBaseShape,
   slug: storeBaseShape.slug.optional().default(""),
+  description: storeBaseShape.description.optional(),
   googleMapsUrl: storeBaseShape.googleMapsUrl.optional(),
   phone: storeBaseShape.phone.optional(),
   isActive: storeBaseShape.isActive.optional().default(true),
@@ -115,6 +137,7 @@ export const storeUpdateSchema = z
     (v) =>
       v.name !== undefined ||
       v.slug !== undefined ||
+      v.description !== undefined ||
       v.address !== undefined ||
       v.latitude !== undefined ||
       v.longitude !== undefined ||

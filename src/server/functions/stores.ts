@@ -1,8 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
-import { getDb, stores } from "@/db";
+import { getDb, products, stores } from "@/db";
 import {
   storeCreateSchema,
   storeUpdateSchema,
@@ -10,6 +10,7 @@ import {
 } from "@/lib/validation/stores";
 import { assertAuthorized } from "@/server/authz/assert";
 import { getSessionSubject } from "@/server/authz/session";
+import { buildProductMediaPath } from "@/server/storage/r2";
 
 const listStoresInputSchema = z
   .object({
@@ -36,7 +37,61 @@ export const listStoresFn = createServerFn({ method: "GET" })
       .where(includeInactive ? undefined : eq(stores.isActive, true))
       .orderBy(desc(stores.createdAt));
 
-    return rows;
+    if (includeInactive) {
+      return rows;
+    }
+
+    return rows.map((store) => ({
+      ...store,
+      phone: null,
+    }));
+  });
+
+const getStoreBySlugInputSchema = z.object({
+  slug: z.string().trim().min(1).max(160),
+});
+
+export const getStoreWithProductsFn = createServerFn({ method: "GET" })
+  .validator((input: unknown) => getStoreBySlugInputSchema.parse(input))
+  .handler(async ({ data }) => {
+    const headers = getRequestHeaders();
+    const subject = await getSessionSubject(headers);
+
+    const db = getDb();
+    const [store] = await db
+      .select()
+      .from(stores)
+      .where(eq(stores.slug, data.slug))
+      .limit(1);
+
+    if (!store) {
+      return null;
+    }
+
+    assertAuthorized(subject, "read", {
+      type: "store",
+      id: store.id,
+      isActive: store.isActive,
+    });
+
+    const storeProducts = await db
+      .select()
+      .from(products)
+      .where(and(eq(products.storeId, store.id), eq(products.isActive, true)))
+      .orderBy(desc(products.createdAt));
+
+    return {
+      store: {
+        ...store,
+        phone: store.isActive ? store.phone : null,
+      },
+      products: storeProducts
+        .filter((p) => p.category !== "medicine")
+        .map((p) => ({
+          ...p,
+          imageUrl: p.imageKey ? buildProductMediaPath(p.imageKey) : p.imageUrl,
+        })),
+    };
   });
 
 export const createStoreFn = createServerFn({ method: "POST" })
@@ -65,6 +120,10 @@ export const createStoreFn = createServerFn({ method: "POST" })
       .values({
         name: data.name,
         slug,
+        description:
+          data.description && data.description.length > 0
+            ? data.description
+            : null,
         address: data.address,
         latitude: data.latitude ?? null,
         longitude: data.longitude ?? null,
@@ -120,6 +179,12 @@ export const updateStoreFn = createServerFn({ method: "POST" })
         );
       }
       patch.slug = nextSlug;
+    }
+    if (data.description !== undefined) {
+      patch.description =
+        data.description && data.description.length > 0
+          ? data.description
+          : null;
     }
     if (data.address !== undefined) patch.address = data.address;
     if (data.latitude !== undefined) patch.latitude = data.latitude;

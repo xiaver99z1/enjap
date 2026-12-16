@@ -60,6 +60,8 @@ function AdminBrandingPage() {
       siteName: branding.siteName,
       logoUrl: branding.logoUrl,
       faviconUrl: branding.faviconUrl,
+      systemFeeCents: branding.systemFeeCents,
+      minTransactionCents: branding.minTransactionCents,
       promoSlides: branding.promoSlides.map((slide) => ({
         ...slide,
         highlights: [...slide.highlights],
@@ -134,6 +136,11 @@ function AdminBrandingPage() {
     form.setFieldValue("siteName", DEFAULT_SITE_BRANDING.siteName);
     form.setFieldValue("logoUrl", DEFAULT_SITE_BRANDING.logoUrl);
     form.setFieldValue("faviconUrl", DEFAULT_SITE_BRANDING.faviconUrl);
+    form.setFieldValue("systemFeeCents", DEFAULT_SITE_BRANDING.systemFeeCents);
+    form.setFieldValue(
+      "minTransactionCents",
+      DEFAULT_SITE_BRANDING.minTransactionCents,
+    );
     form.setFieldValue(
       "promoSlides",
       DEFAULT_PROMO_SLIDES.map((s) => ({ ...s, highlights: [...s.highlights] })),
@@ -351,6 +358,78 @@ function AdminBrandingPage() {
                 );
               }}
             </form.Field>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">
+                Checkout System Fee &amp; Minimum Order
+              </h2>
+              <p className="text-xs text-slate-500">
+                Customize the flat system fee per transaction and minimum order subtotal.
+              </p>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <form.Field name="systemFeeCents">
+                {(field) => (
+                  <div>
+                    <label
+                      htmlFor="branding-system-fee"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      System Fee (₱)
+                    </label>
+                    <input
+                      id="branding-system-fee"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max="1000"
+                      value={(field.state.value / 100).toFixed(2)}
+                      onChange={(e) => {
+                        const pesos = Number(e.target.value);
+                        field.handleChange(
+                          Number.isFinite(pesos) && pesos >= 0
+                            ? Math.round(pesos * 100)
+                            : 0,
+                        );
+                      }}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+                    />
+                  </div>
+                )}
+              </form.Field>
+
+              <form.Field name="minTransactionCents">
+                {(field) => (
+                  <div>
+                    <label
+                      htmlFor="branding-min-tx"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Minimum Order Subtotal (₱)
+                    </label>
+                    <input
+                      id="branding-min-tx"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={(field.state.value / 100).toFixed(2)}
+                      onChange={(e) => {
+                        const pesos = Number(e.target.value);
+                        field.handleChange(
+                          Number.isFinite(pesos) && pesos >= 0
+                            ? Math.round(pesos * 100)
+                            : 0,
+                        );
+                      }}
+                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+                    />
+                  </div>
+                )}
+              </form.Field>
+            </div>
           </div>
 
           <form.Field name="promoSlides">

@@ -1,7 +1,8 @@
 import { Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FrontAuthModal } from "@/components/auth/front-auth-modal";
 import { authClient, clearClientSession } from "@/lib/auth-client";
+import { getMyCartFn } from "@/server/functions/cart";
 
 interface StorefrontHeaderProps {
   branding: {
@@ -27,7 +28,43 @@ export function StorefrontHeader({ branding }: StorefrontHeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [cartCount, setCartCount] = useState(0);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const user = session?.user;
+
+  const refreshCartCount = useCallback(async () => {
+    if (!user) {
+      setCartCount(0);
+      return;
+    }
+    try {
+      const summary = await getMyCartFn();
+      setCartCount(summary.itemCount);
+    } catch (err) {
+      console.error("Failed to load cart count:", err);
+      setCartCount(0);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    void refreshCartCount();
+  }, [refreshCartCount]);
+
+  useEffect(() => {
+    function handleOpenAuth() {
+      setAuthModalOpen(true);
+    }
+    function handleCartUpdated() {
+      void refreshCartCount();
+    }
+    window.addEventListener("enjap:open-auth", handleOpenAuth);
+    window.addEventListener("enjap:cart-updated", handleCartUpdated);
+    return () => {
+      window.removeEventListener("enjap:open-auth", handleOpenAuth);
+      window.removeEventListener("enjap:cart-updated", handleCartUpdated);
+    };
+  }, [refreshCartCount]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -58,12 +95,13 @@ export function StorefrontHeader({ branding }: StorefrontHeaderProps) {
         return;
       }
       setMenuOpen(false);
+      setCartCount(0);
       clearClientSession();
       await Promise.all([
         refetch({ query: { disableCookieCache: true } }),
         router.invalidate(),
       ]);
-      if (pathname === "/profile") {
+      if (pathname === "/profile" || pathname === "/cart") {
         await navigate({ to: "/" });
       }
     } catch (err) {
@@ -73,12 +111,11 @@ export function StorefrontHeader({ branding }: StorefrontHeaderProps) {
     }
   }
 
-  const user = session?.user;
   const isStaff = Boolean(user && user.role && user.role !== "customer");
 
   return (
     <>
-      <header className="border-b border-slate-200 bg-white">
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3.5">
           <Link to="/" className="flex items-center gap-2.5">
             <img
@@ -88,7 +125,34 @@ export function StorefrontHeader({ branding }: StorefrontHeaderProps) {
             />
           </Link>
 
-          <nav className="flex items-center gap-3 text-sm font-medium">
+          <nav className="flex items-center gap-2.5 text-sm font-medium">
+            <Link
+              to="/cart"
+              aria-label="Shopping cart"
+              className="relative inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-4 w-4"
+              >
+                <circle cx="8" cy="21" r="1" />
+                <circle cx="19" cy="21" r="1" />
+                <path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12" />
+              </svg>
+              <span>Cart</span>
+              {cartCount > 0 ? (
+                <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-[#028187] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  {cartCount}
+                </span>
+              ) : null}
+            </Link>
+
             {isPending ? (
               <span className="h-9 w-16 animate-pulse rounded-lg bg-slate-100" />
             ) : user ? (
@@ -120,7 +184,7 @@ export function StorefrontHeader({ branding }: StorefrontHeaderProps) {
                         {user.name}
                       </p>
                       <p className="truncate text-[11px] text-slate-500">
-                        {user.email}
+                        {user.phoneNumber ?? user.email}
                       </p>
                     </div>
 
@@ -129,7 +193,15 @@ export function StorefrontHeader({ branding }: StorefrontHeaderProps) {
                       onClick={() => setMenuOpen(false)}
                       className="flex min-h-[40px] items-center px-4 py-2 text-xs text-slate-700 hover:bg-slate-50"
                     >
-                      Profile
+                      Profile &amp; Orders
+                    </Link>
+
+                    <Link
+                      to="/cart"
+                      onClick={() => setMenuOpen(false)}
+                      className="flex min-h-[40px] items-center px-4 py-2 text-xs text-slate-700 hover:bg-slate-50"
+                    >
+                      My Cart ({cartCount})
                     </Link>
 
                     {isStaff ? (
@@ -178,7 +250,7 @@ export function StorefrontHeader({ branding }: StorefrontHeaderProps) {
         siteName={branding.siteName}
         onClose={() => setAuthModalOpen(false)}
         onAuthenticated={async () => {
-          await Promise.all([refetch(), router.invalidate()]);
+          await Promise.all([refetch(), refreshCartCount(), router.invalidate()]);
         }}
       />
     </>

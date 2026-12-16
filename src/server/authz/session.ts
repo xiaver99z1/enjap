@@ -3,6 +3,7 @@ import type { AccountStatus, Role, Subject } from "./policy";
 
 const VALID_ROLES = new Set<Role>([
   "customer",
+  "rider",
   "pharmacist",
   "inventory_manager",
   "support",

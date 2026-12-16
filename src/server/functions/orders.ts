@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
-import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import crypto from "node:crypto";
 import { z } from "zod";
 import {
@@ -14,12 +14,14 @@ import {
   products,
   siteSettings,
   stores,
+  user,
   withDbTransaction,
   type DbTransaction,
 } from "@/db";
 import { phoneNumberSchema } from "@/lib/validation/auth";
 import { DEFAULT_SITE_BRANDING } from "@/lib/validation/branding";
-import { assertAuthorized } from "@/server/authz/assert";
+import { buildGoogleMapsSearchUrl } from "@/lib/validation/stores";
+import { AuthorizationError, assertAuthorized } from "@/server/authz/assert";
 import type { Subject } from "@/server/authz/policy";
 import { getSessionSubject } from "@/server/authz/session";
 import {
@@ -501,8 +503,30 @@ export const checkoutCartFn = createServerFn({ method: "POST" })
     }
   });
 
+export interface OrderHistoryItem {
+  id: string;
+  productId: string;
+  productName: string;
+  imageUrl: string | null;
+  category: "medicine" | "office_supplies" | "food";
+  quantity: number;
+  unitPriceCents: number;
+  storeName: string | null;
+  storeAddress: string | null;
+  storeMapsUrl: string | null;
+}
+
 export interface OrderHistoryEntry {
   id: string;
+  userId: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string | null;
+  riderId: string | null;
+  riderName: string | null;
+  riderPhone: string | null;
+  riderAssignedAt: Date | null;
+  deliveredAt: Date | null;
   status: string;
   subtotalCents: number;
   systemFeeCents: number;
@@ -511,15 +535,106 @@ export interface OrderHistoryEntry {
   contactPhone: string | null;
   notes: string | null;
   createdAt: Date;
-  items: Array<{
-    id: string;
-    productId: string;
-    productName: string;
-    imageUrl: string | null;
-    category: "medicine" | "office_supplies" | "food";
-    quantity: number;
-    unitPriceCents: number;
-  }>;
+  updatedAt: Date;
+  items: OrderHistoryItem[];
+}
+
+async function hydrateOrderEntries(
+  rawOrders: Array<typeof orders.$inferSelect>,
+): Promise<OrderHistoryEntry[]> {
+  if (rawOrders.length === 0) {
+    return [];
+  }
+
+  const db = getDb();
+  const orderIds = rawOrders.map((o) => o.id);
+  const participantIds = [
+    ...new Set(
+      rawOrders
+        .flatMap((o) => [o.userId, o.riderId])
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+
+  const [itemRows, userRows] = await Promise.all([
+    db
+      .select()
+      .from(orderItems)
+      .innerJoin(products, eq(orderItems.productId, products.id))
+      .leftJoin(stores, eq(products.storeId, stores.id))
+      .where(inArray(orderItems.orderId, orderIds)),
+    participantIds.length > 0
+      ? db
+          .select({
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            phoneNumber: user.phoneNumber,
+          })
+          .from(user)
+          .where(inArray(user.id, participantIds))
+      : Promise.resolve([]),
+  ]);
+
+  const userById = new Map(userRows.map((u) => [u.id, u]));
+  const itemsByOrder = new Map<string, OrderHistoryItem[]>();
+
+  for (const row of itemRows) {
+    const list = itemsByOrder.get(row.order_items.orderId) ?? [];
+    const store = row.stores;
+    list.push({
+      id: row.order_items.id,
+      productId: row.products.id,
+      productName: row.products.name,
+      imageUrl: row.products.imageKey
+        ? buildProductMediaPath(row.products.imageKey)
+        : row.products.imageUrl,
+      category: row.order_items.category,
+      quantity: row.order_items.quantity,
+      unitPriceCents: row.order_items.unitPriceCents,
+      storeName: store?.name ?? null,
+      storeAddress: store?.address ?? null,
+      storeMapsUrl: store
+        ? store.googleMapsUrl ??
+          buildGoogleMapsSearchUrl(
+            store.address,
+            store.latitude,
+            store.longitude,
+          )
+        : null,
+    });
+    itemsByOrder.set(row.order_items.orderId, list);
+  }
+
+  return rawOrders.map((o) => {
+    const customer = userById.get(o.userId);
+    const rider = o.riderId ? userById.get(o.riderId) : undefined;
+    return {
+      id: o.id,
+      userId: o.userId,
+      customerName: customer?.name ?? "Customer",
+      customerEmail: customer?.email ?? "",
+      customerPhone: customer?.phoneNumber ?? o.contactPhone ?? null,
+      riderId: o.riderId ?? null,
+      riderName: rider?.name ?? null,
+      riderPhone: rider?.phoneNumber ?? null,
+      riderAssignedAt: o.riderAssignedAt ?? null,
+      deliveredAt: o.deliveredAt ?? null,
+      status: o.status,
+      subtotalCents:
+        o.subtotalCents > 0
+          ? o.subtotalCents
+          : Math.max(0, o.totalCents - o.systemFeeCents),
+      systemFeeCents: o.systemFeeCents,
+      totalCents: o.totalCents,
+      deliveryAddress: o.deliveryAddress,
+      contactPhone: o.contactPhone,
+      notes: o.notes,
+      createdAt: o.createdAt,
+      updatedAt: o.updatedAt,
+      items: itemsByOrder.get(o.id) ?? [],
+    };
+  });
 }
 
 export const listMyOrdersFn = createServerFn({ method: "GET" }).handler(
@@ -543,48 +658,237 @@ export const listMyOrdersFn = createServerFn({ method: "GET" }).handler(
       .where(eq(orders.userId, subject.id))
       .orderBy(desc(orders.createdAt));
 
-    if (userOrders.length === 0) {
-      return [];
-    }
-
-    const orderIds = userOrders.map((o) => o.id);
-    const itemRows = await db
-      .select()
-      .from(orderItems)
-      .innerJoin(products, eq(orderItems.productId, products.id))
-      .where(inArray(orderItems.orderId, orderIds));
-
-    const itemsByOrder = new Map<string, OrderHistoryEntry["items"]>();
-    for (const row of itemRows) {
-      const list = itemsByOrder.get(row.order_items.orderId) ?? [];
-      list.push({
-        id: row.order_items.id,
-        productId: row.products.id,
-        productName: row.products.name,
-        imageUrl: row.products.imageKey
-          ? buildProductMediaPath(row.products.imageKey)
-          : row.products.imageUrl,
-        category: row.order_items.category,
-        quantity: row.order_items.quantity,
-        unitPriceCents: row.order_items.unitPriceCents,
-      });
-      itemsByOrder.set(row.order_items.orderId, list);
-    }
-
-    return userOrders.map((o) => ({
-      id: o.id,
-      status: o.status,
-      subtotalCents:
-        o.subtotalCents > 0
-          ? o.subtotalCents
-          : Math.max(0, o.totalCents - o.systemFeeCents),
-      systemFeeCents: o.systemFeeCents,
-      totalCents: o.totalCents,
-      deliveryAddress: o.deliveryAddress,
-      contactPhone: o.contactPhone,
-      notes: o.notes,
-      createdAt: o.createdAt,
-      items: itemsByOrder.get(o.id) ?? [],
-    }));
+    return hydrateOrderEntries(userOrders);
   },
 );
+
+const orderIdInputSchema = z.object({
+  orderId: z.string().uuid(),
+});
+
+export const getMyOrderByIdFn = createServerFn({ method: "GET" })
+  .validator((input: unknown) => orderIdInputSchema.parse(input))
+  .handler(async ({ data }): Promise<OrderHistoryEntry | null> => {
+    const headers = getRequestHeaders();
+    const subject = await getSessionSubject(headers);
+    if (!subject) {
+      return null;
+    }
+
+    const db = getDb();
+    const [order] = await db
+      .select()
+      .from(orders)
+      .where(eq(orders.id, data.orderId))
+      .limit(1);
+
+    if (!order) {
+      return null;
+    }
+
+    assertAuthorized(subject, "read", {
+      type: "order",
+      id: order.id,
+      ownerId: order.userId,
+    });
+
+    const hydrated = await hydrateOrderEntries([order]);
+    return hydrated[0] ?? null;
+  });
+
+export const listAllTransactionsFn = createServerFn({ method: "GET" }).handler(
+  async (): Promise<OrderHistoryEntry[]> => {
+    const headers = getRequestHeaders();
+    const subject = await getSessionSubject(headers);
+
+    assertAuthorized(subject, "read", {
+      type: "order",
+      id: "all_transactions",
+    });
+
+    if (!subject || subject.role !== "superadmin") {
+      throw new AuthorizationError(
+        403,
+        "Only the superadmin can inspect all customer transactions.",
+      );
+    }
+
+    const db = getDb();
+    const allOrders = await db
+      .select()
+      .from(orders)
+      .orderBy(desc(orders.createdAt));
+
+    return hydrateOrderEntries(allOrders);
+  },
+);
+
+export const listDeliveryOrdersFn = createServerFn({ method: "GET" }).handler(
+  async () => {
+    const headers = getRequestHeaders();
+    const subject = await getSessionSubject(headers);
+
+    assertAuthorized(subject, "read", {
+      type: "order",
+      id: "delivery_queue",
+    });
+
+    if (!subject) {
+      throw new AuthorizationError(401, "Sign in required.");
+    }
+
+    const db = getDb();
+    const isAdminViewer =
+      subject.role === "admin" || subject.role === "superadmin";
+
+    const relevantOrders = isAdminViewer
+      ? await db.select().from(orders).orderBy(desc(orders.createdAt))
+      : await db
+          .select()
+          .from(orders)
+          .where(
+            or(
+              and(eq(orders.status, "pending"), isNull(orders.riderId)),
+              eq(orders.riderId, subject.id),
+            ),
+          )
+          .orderBy(desc(orders.createdAt));
+
+    const hydrated = await hydrateOrderEntries(relevantOrders);
+
+    return {
+      availableOrders: hydrated.filter(
+        (o) => o.status === "pending" && !o.riderId,
+      ),
+      activeAndCompletedOrders: isAdminViewer
+        ? hydrated.filter((o) => Boolean(o.riderId) || o.status !== "pending")
+        : hydrated.filter((o) => o.riderId === subject.id),
+    };
+  },
+);
+
+export const takeOrderForDeliveryFn = createServerFn({ method: "POST" })
+  .validator((input: unknown) => orderIdInputSchema.parse(input))
+  .handler(async ({ data }) => {
+    const headers = getRequestHeaders();
+    const subject = await getSessionSubject(headers);
+
+    if (!subject) {
+      throw new AuthorizationError(401, "Sign in required.");
+    }
+
+    return withDbTransaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(orders)
+        .where(eq(orders.id, data.orderId))
+        .for("update");
+
+      if (!existing) {
+        throw new Error("Order not found.");
+      }
+
+      assertAuthorized(subject, "fulfill", {
+        type: "order",
+        id: existing.id,
+        ownerId: existing.riderId ?? undefined,
+      });
+
+      if (existing.status !== "pending" || existing.riderId !== null) {
+        throw new Error("This order has already been taken by another rider.");
+      }
+
+      const now = new Date();
+      const [claimed] = await tx
+        .update(orders)
+        .set({
+          riderId: subject.id,
+          status: "going_to_store",
+          riderAssignedAt: now,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(orders.id, data.orderId),
+            eq(orders.status, "pending"),
+            isNull(orders.riderId),
+          ),
+        )
+        .returning();
+
+      if (!claimed) {
+        throw new Error("This order has already been taken by another rider.");
+      }
+
+      return claimed;
+    });
+  });
+
+const ADVANCE_DELIVERY_STATUS_MAP = {
+  going_to_store: "preparing",
+  preparing: "on_the_way",
+  on_the_way: "delivered",
+} as const;
+
+const advanceDeliverySchema = z.object({
+  orderId: z.string().uuid(),
+  nextStatus: z.enum(["preparing", "on_the_way", "delivered"]),
+});
+
+export const advanceOrderDeliveryStatusFn = createServerFn({ method: "POST" })
+  .validator((input: unknown) => advanceDeliverySchema.parse(input))
+  .handler(async ({ data }) => {
+    const headers = getRequestHeaders();
+    const subject = await getSessionSubject(headers);
+
+    if (!subject) {
+      throw new AuthorizationError(401, "Sign in required.");
+    }
+
+    return withDbTransaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(orders)
+        .where(eq(orders.id, data.orderId))
+        .for("update");
+
+      if (!existing) {
+        throw new Error("Order not found.");
+      }
+
+      assertAuthorized(subject, "fulfill", {
+        type: "order",
+        id: existing.id,
+        ownerId: existing.riderId ?? undefined,
+      });
+
+      const expectedNext =
+        ADVANCE_DELIVERY_STATUS_MAP[
+          existing.status as keyof typeof ADVANCE_DELIVERY_STATUS_MAP
+        ];
+      if (!expectedNext || expectedNext !== data.nextStatus) {
+        throw new Error(
+          `Cannot move order from '${existing.status}' to '${data.nextStatus}'.`,
+        );
+      }
+
+      const now = new Date();
+      const [updated] = await tx
+        .update(orders)
+        .set({
+          status: data.nextStatus,
+          deliveredAt: data.nextStatus === "delivered" ? now : existing.deliveredAt,
+          updatedAt: now,
+        })
+        .where(
+          and(eq(orders.id, data.orderId), eq(orders.status, existing.status)),
+        )
+        .returning();
+
+      if (!updated) {
+        throw new Error("Order status changed concurrently. Refresh and try again.");
+      }
+
+      return updated;
+    });
+  });

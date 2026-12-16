@@ -16,6 +16,7 @@ import {
 
 export const userRoleEnum = pgEnum("user_role", [
   "customer",
+  "rider",
   "pharmacist",
   "inventory_manager",
   "support",
@@ -50,6 +51,10 @@ export const prescriptionStatusEnum = pgEnum("prescription_status", [
 
 export const orderStatusEnum = pgEnum("order_status", [
   "pending",
+  "going_to_store",
+  "preparing",
+  "on_the_way",
+  "delivered",
   "paid",
   "fulfilled",
   "cancelled",
@@ -275,6 +280,11 @@ export const orders = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "restrict" }),
+    riderId: text("rider_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    riderAssignedAt: timestamp("rider_assigned_at", { withTimezone: true }),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
     idempotencyKey: text("idempotency_key"),
     status: orderStatusEnum("status").default("pending").notNull(),
     shippingCountry: text("shipping_country").notNull(),

@@ -1,4 +1,5 @@
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute, redirect } from "@tanstack/react-router";
+import { getCurrentSubjectFn } from "@/server/functions/session";
 
 const KPI_CARDS = [
   {
@@ -71,6 +72,12 @@ const RECENT_ORDERS = [
 ] as const;
 
 export const Route = createFileRoute("/admin/")({
+  beforeLoad: async () => {
+    const subject = await getCurrentSubjectFn();
+    if (subject?.role === "rider") {
+      throw redirect({ to: "/admin/deliveries" });
+    }
+  },
   component: AdminDashboardPage,
 });
 

@@ -14,6 +14,9 @@ interface NavItem {
   to:
     | "/admin"
     | "/admin/users"
+    | "/admin/customers"
+    | "/admin/deliveries"
+    | "/admin/transactions"
     | "/admin/branding"
     | "/admin/stores"
     | "/admin/categories"
@@ -69,6 +72,9 @@ export function AdminShell({
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [usersMenuOpen, setUsersMenuOpen] = useState(() =>
+    pathname.startsWith("/admin/users") || pathname.startsWith("/admin/customers"),
+  );
   const [searchTerm, setSearchTerm] = useState("");
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
@@ -110,20 +116,37 @@ export function AdminShell({
 
   const isSuperadmin = subject.role === "superadmin";
   const isAdminOrSuper = isSuperadmin || subject.role === "admin";
+  const isRider = subject.role === "rider";
   const isCatalogStaff = isAdminOrSuper || subject.role === "inventory_manager";
+  const canViewDeliveries = isRider || isAdminOrSuper;
+
+  const userManagementActive =
+    pathname.startsWith("/admin/users") || pathname.startsWith("/admin/customers");
+
+  useEffect(() => {
+    if (userManagementActive) {
+      setUsersMenuOpen(true);
+    }
+  }, [userManagementActive]);
 
   const navItems: NavItem[] = [
     {
       to: "/admin",
       label: "Dashboard",
-      visible: true,
+      visible: !isRider,
       icon: <DashboardIcon />,
     },
     {
-      to: "/admin/users",
-      label: "User Management",
+      to: "/admin/deliveries",
+      label: isRider ? "Delivery Queue" : "Deliveries",
+      visible: canViewDeliveries,
+      icon: <DeliveryIcon />,
+    },
+    {
+      to: "/admin/transactions",
+      label: "Transactions",
       visible: isSuperadmin,
-      icon: <UsersIcon />,
+      icon: <TransactionsIcon />,
     },
     {
       to: "/admin/branding",
@@ -235,12 +258,8 @@ export function AdminShell({
         </div>
 
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4" aria-label="Admin sidebar">
-          {visibleNavItems.map((item) => {
-            const isActive =
-              item.to === "/admin"
-                ? pathname === "/admin" || pathname === "/admin/"
-                : pathname.startsWith(item.to);
-
+          {visibleNavItems.slice(0, isRider ? 0 : 1).map((item) => {
+            const isActive = pathname === "/admin" || pathname === "/admin/";
             return (
               <Link
                 key={item.to}
@@ -260,6 +279,102 @@ export function AdminShell({
               </Link>
             );
           })}
+
+          {isSuperadmin ? (
+            <div className="space-y-1">
+              {collapsed ? (
+                <Link
+                  to="/admin/users"
+                  title="User Management"
+                  onClick={() => setMobileOpen(false)}
+                  className={`flex min-h-[44px] items-center justify-center rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                    userManagementActive
+                      ? "bg-white/20 text-white shadow-xs"
+                      : "text-teal-50/90 hover:bg-white/10 hover:text-white"
+                  }`}
+                >
+                  <span className="shrink-0">
+                    <UsersIcon />
+                  </span>
+                </Link>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    aria-expanded={usersMenuOpen}
+                    onClick={() => setUsersMenuOpen((prev) => !prev)}
+                    className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                      userManagementActive
+                        ? "bg-white/20 text-white shadow-xs"
+                        : "text-teal-50/90 hover:bg-white/10 hover:text-white"
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-3">
+                      <span className="shrink-0">
+                        <UsersIcon />
+                      </span>
+                      <span className="truncate">User Management</span>
+                    </span>
+                    <span className="text-[11px] opacity-80">
+                      {usersMenuOpen ? "▾" : "▸"}
+                    </span>
+                  </button>
+
+                  {usersMenuOpen ? (
+                    <div className="ml-5 space-y-1 border-l border-white/25 pl-3">
+                      <Link
+                        to="/admin/users"
+                        onClick={() => setMobileOpen(false)}
+                        className={`flex min-h-[38px] items-center rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                          pathname.startsWith("/admin/users")
+                            ? "bg-white/20 text-white"
+                            : "text-teal-50/90 hover:bg-white/10 hover:text-white"
+                        }`}
+                      >
+                        Users (Staff &amp; Riders)
+                      </Link>
+                      <Link
+                        to="/admin/customers"
+                        onClick={() => setMobileOpen(false)}
+                        className={`flex min-h-[38px] items-center rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                          pathname.startsWith("/admin/customers")
+                            ? "bg-white/20 text-white"
+                            : "text-teal-50/90 hover:bg-white/10 hover:text-white"
+                        }`}
+                      >
+                        Customers
+                      </Link>
+                    </div>
+                  ) : null}
+                </>
+              )}
+            </div>
+          ) : null}
+
+          {visibleNavItems
+            .filter((item) => item.to !== "/admin")
+            .map((item) => {
+              const isActive = pathname.startsWith(item.to);
+
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  title={collapsed ? item.label : undefined}
+                  onClick={() => setMobileOpen(false)}
+                  className={`flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                    collapsed ? "justify-center" : ""
+                  } ${
+                    isActive
+                      ? "bg-white/20 text-white shadow-xs"
+                      : "text-teal-50/90 hover:bg-white/10 hover:text-white"
+                  }`}
+                >
+                  <span className="shrink-0">{item.icon}</span>
+                  {!collapsed ? <span className="truncate">{item.label}</span> : null}
+                </Link>
+              );
+            })}
         </nav>
       </aside>
 
@@ -538,6 +653,25 @@ function StoreIcon() {
       <path strokeLinecap="round" strokeLinejoin="round" d="M3 9l1.5-5h15L21 9" />
       <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0" />
       <path strokeLinecap="round" strokeLinejoin="round" d="M5 12v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8" />
+    </svg>
+  );
+}
+
+function DeliveryIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4">
+      <circle cx="5.5" cy="17.5" r="2.5" />
+      <circle cx="18.5" cy="17.5" r="2.5" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M15 6h3l3 4v7h-2M3 17h3m5 0h5M5 10h8l2 7" />
+    </svg>
+  );
+}
+
+function TransactionsIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M4 4h16v16H4z" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M8 9h8M8 13h8M8 17h5" />
     </svg>
   );
 }

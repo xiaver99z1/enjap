@@ -2,6 +2,7 @@ import type { PromoSlideConfig } from "@/lib/validation/branding";
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   doublePrecision,
   integer,
   jsonb,
@@ -161,24 +162,33 @@ export const stores = pgTable("stores", {
     .notNull(),
 });
 
-export const products = pgTable("products", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  slug: text("slug").notNull().unique(),
-  name: text("name").notNull(),
-  description: text("description").notNull(),
-  category: productCategoryEnum("category").notNull(),
-  storeId: uuid("store_id").references(() => stores.id, { onDelete: "set null" }),
-  imageUrl: text("image_url"),
-  imageKey: text("image_key"),
-  priceCents: integer("price_cents").notNull(),
-  stockQty: integer("stock_qty"),
-  isActive: boolean("is_active").default(true).notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true })
-    .defaultNow()
-    .$onUpdate(() => new Date())
-    .notNull(),
-});
+export const products = pgTable(
+  "products",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    slug: text("slug").notNull().unique(),
+    name: text("name").notNull(),
+    description: text("description").notNull(),
+    category: productCategoryEnum("category").notNull(),
+    storeId: uuid("store_id").references(() => stores.id, { onDelete: "set null" }),
+    imageUrl: text("image_url"),
+    imageKey: text("image_key"),
+    priceCents: integer("price_cents").notNull(),
+    stockQty: integer("stock_qty"),
+    isActive: boolean("is_active").default(true).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [
+    check(
+      "products_stock_qty_non_negative",
+      sql`${table.stockQty} IS NULL OR ${table.stockQty} >= 0`,
+    ),
+  ],
+);
 
 export const medicineDetails = pgTable("medicine_details", {
   productId: uuid("product_id")
@@ -246,6 +256,9 @@ export const cartItems = pgTable(
       .notNull()
       .references(() => products.id, { onDelete: "cascade" }),
     quantity: integer("quantity").default(1).notNull(),
+    prescriptionId: uuid("prescription_id").references(() => prescriptions.id, {
+      onDelete: "set null",
+    }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .defaultNow()
@@ -255,25 +268,34 @@ export const cartItems = pgTable(
   (table) => [uniqueIndex("cart_items_user_product_idx").on(table.userId, table.productId)],
 );
 
-export const orders = pgTable("orders", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  userId: text("user_id")
-    .notNull()
-    .references(() => user.id, { onDelete: "restrict" }),
-  status: orderStatusEnum("status").default("pending").notNull(),
-  shippingCountry: text("shipping_country").notNull(),
-  subtotalCents: integer("subtotal_cents").default(0).notNull(),
-  systemFeeCents: integer("system_fee_cents").default(0).notNull(),
-  totalCents: integer("total_cents").notNull(),
-  deliveryAddress: text("delivery_address"),
-  contactPhone: text("contact_phone"),
-  notes: text("notes"),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true })
-    .defaultNow()
-    .$onUpdate(() => new Date())
-    .notNull(),
-});
+export const orders = pgTable(
+  "orders",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    idempotencyKey: text("idempotency_key"),
+    status: orderStatusEnum("status").default("pending").notNull(),
+    shippingCountry: text("shipping_country").notNull(),
+    subtotalCents: integer("subtotal_cents").default(0).notNull(),
+    systemFeeCents: integer("system_fee_cents").default(0).notNull(),
+    totalCents: integer("total_cents").notNull(),
+    deliveryAddress: text("delivery_address"),
+    contactPhone: text("contact_phone"),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("orders_user_idempotency_idx")
+      .on(table.userId, table.idempotencyKey)
+      .where(sql`${table.idempotencyKey} IS NOT NULL`),
+  ],
+);
 
 export const orderItems = pgTable("order_items", {
   id: uuid("id").defaultRandom().primaryKey(),

@@ -5,20 +5,24 @@ export interface SmsOtpPayload {
 }
 
 /**
- * Dispatches SMS OTP codes via Twilio or Semaphore when configured,
- * falling back to Textbelt's free dev gateway (`textbelt` key, 1 SMS/day/IP)
- * and dev console logging in non-production environments.
+ * Dispatches SMS OTP codes through an explicitly configured provider:
+ * Twilio -> Semaphore -> Textbelt (paid key in production; `"textbelt"` allowed only
+ * outside production). Fails closed when no provider is configured, and never logs
+ * live codes unless `SMS_DEV_TRANSPORT=console` is set outside production.
  */
 export async function sendSmsOtpMessage(payload: SmsOtpPayload): Promise<void> {
+  const env = process.env;
+  const isProduction =
+    env.NODE_ENV === "production" || env.VERCEL_ENV === "production";
   const messageBody =
     payload.purpose === "reset"
       ? `Your Enjap password reset code is ${payload.code}. It expires in 5 minutes.`
       : `Your Enjap verification code is ${payload.code}. It expires in 5 minutes.`;
 
   // 1. Optional Twilio gateway
-  const twilioSid = process.env.TWILIO_ACCOUNT_SID?.trim();
-  const twilioToken = process.env.TWILIO_AUTH_TOKEN?.trim();
-  const twilioFrom = process.env.TWILIO_FROM_NUMBER?.trim();
+  const twilioSid = env.TWILIO_ACCOUNT_SID?.trim();
+  const twilioToken = env.TWILIO_AUTH_TOKEN?.trim();
+  const twilioFrom = env.TWILIO_FROM_NUMBER?.trim();
   if (twilioSid && twilioToken && twilioFrom) {
     const authHeader = Buffer.from(`${twilioSid}:${twilioToken}`).toString("base64");
     const body = new URLSearchParams({
@@ -45,7 +49,7 @@ export async function sendSmsOtpMessage(payload: SmsOtpPayload): Promise<void> {
   }
 
   // 2. Optional Semaphore (PH SMS) gateway
-  const semaphoreKey = process.env.SEMAPHORE_API_KEY?.trim();
+  const semaphoreKey = env.SEMAPHORE_API_KEY?.trim();
   if (semaphoreKey) {
     const body = new URLSearchParams({
       apikey: semaphoreKey,
@@ -66,9 +70,15 @@ export async function sendSmsOtpMessage(payload: SmsOtpPayload): Promise<void> {
     return;
   }
 
-  // 3. Free Textbelt API (free zero-signup dev key "textbelt", or paid TEXTBELT_API_KEY)
-  const textbeltKey = process.env.TEXTBELT_API_KEY?.trim() || "textbelt";
-  try {
+  // 3. Explicit Textbelt API configuration (paid key required in production)
+  const textbeltKey = env.TEXTBELT_API_KEY?.trim();
+  if (textbeltKey) {
+    if (isProduction && textbeltKey.toLowerCase() === "textbelt") {
+      throw new Error(
+        "Textbelt free demo key cannot be used in production. Configure TWILIO_*, SEMAPHORE_API_KEY, or a paid TEXTBELT_API_KEY.",
+      );
+    }
+
     const res = await fetch("https://textbelt.com/text", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -79,28 +89,25 @@ export async function sendSmsOtpMessage(payload: SmsOtpPayload): Promise<void> {
       }),
     });
     const data = (await res.json()) as { success?: boolean; error?: string };
-    if (res.ok && data.success) {
-      return;
-    }
-
-    if (process.env.NODE_ENV === "production") {
+    if (!res.ok || !data.success) {
       throw new Error(
-        data.error ||
-          "SMS OTP delivery failed. Configure TWILIO_*, SEMAPHORE_API_KEY, or a paid TEXTBELT_API_KEY.",
+        data.error || `Textbelt SMS delivery failed (${res.status}).`,
       );
     }
+    return;
+  }
 
-    console.warn(
-      `[enjap:dev-sms] Textbelt dev notice (${data.error ?? res.status}); OTP for ${payload.phoneNumber}: ${payload.code}`,
-    );
-  } catch (err) {
-    if (process.env.NODE_ENV === "production") {
-      throw err instanceof Error
-        ? err
-        : new Error("SMS OTP delivery failed in production.");
-    }
+  // 4. Isolated local development console sink (strictly opt-in, never in production)
+  if (!isProduction && env.SMS_DEV_TRANSPORT === "console") {
     console.info(
       `[enjap:dev-sms] OTP for ${payload.phoneNumber}: ${payload.code}`,
     );
+    return;
   }
+
+  throw new Error(
+    isProduction
+      ? "SMS OTP provider is not configured. Set TWILIO_*, SEMAPHORE_API_KEY, or a paid TEXTBELT_API_KEY."
+      : "No SMS provider configured. Set TEXTBELT_API_KEY=textbelt (dev), SMS_DEV_TRANSPORT=console (local dev), SEMAPHORE_API_KEY, or TWILIO_* in .env.",
+  );
 }

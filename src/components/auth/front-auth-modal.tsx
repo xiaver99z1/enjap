@@ -334,8 +334,19 @@ function MobileOtpForm({
       const trimmedName = fullNameInput.trim();
       if (trimmedName.length >= 2) {
         const currentUserName = res.data?.user?.name ?? "";
-        if (!currentUserName || currentUserName.startsWith("Customer ")) {
-          await authClient.updateUser({ name: trimmedName });
+        if (
+          !currentUserName ||
+          currentUserName === "Enjap Customer" ||
+          currentUserName.startsWith("Customer ")
+        ) {
+          const nameRes = await authClient.updateUser({ name: trimmedName });
+          if (nameRes?.error) {
+            onError(
+              nameRes.error.message ??
+                "Signed in, but could not update your display name.",
+            );
+            return;
+          }
         }
       }
 

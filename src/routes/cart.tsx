@@ -1,12 +1,16 @@
 import { Link, createFileRoute, useRouter } from "@tanstack/react-router";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import {
+  type CartSummary,
   getMyCartFn,
   removeCartItemFn,
   updateCartItemFn,
 } from "@/server/functions/cart";
 import { checkoutCartFn } from "@/server/functions/orders";
-import { getMyProfileFn } from "@/server/functions/profile";
+import {
+  getMyProfileFn,
+  type UserProfileRecord,
+} from "@/server/functions/profile";
 
 export const Route = createFileRoute("/cart")({
   loader: async () => {
@@ -14,15 +18,32 @@ export const Route = createFileRoute("/cart")({
     const profile = cart.signedIn ? await getMyProfileFn() : null;
     return { cart, profile };
   },
-  component: CartCheckoutPage,
+  component: CartCheckoutRoute,
 });
 
 function formatPesos(cents: number): string {
   return `₱${(cents / 100).toFixed(2)}`;
 }
 
-function CartCheckoutPage() {
+function CartCheckoutRoute() {
   const { cart, profile } = Route.useLoaderData();
+  const activeUserId = cart.userId ?? profile?.id ?? "anon";
+  return (
+    <CartCheckoutPage
+      key={activeUserId}
+      cart={cart}
+      profile={profile}
+    />
+  );
+}
+
+function CartCheckoutPage({
+  cart,
+  profile,
+}: {
+  cart: CartSummary;
+  profile: UserProfileRecord | null;
+}) {
   const router = useRouter();
 
   const [deliveryAddress, setDeliveryAddress] = useState(
@@ -35,15 +56,32 @@ function CartCheckoutPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [completedOrderId, setCompletedOrderId] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (profile) {
-      setDeliveryAddress((prev) => prev || profile.deliveryAddress || "");
-      setContactPhone((prev) => prev || profile.phoneNumber || "");
-      setNotes((prev) => prev || profile.deliveryNotes || "");
-    }
-  }, [profile]);
+  const cartSignature = useMemo(
+    () =>
+      JSON.stringify({
+        userId: cart.userId,
+        items: cart.items.map((item) => [
+          item.productId,
+          item.quantity,
+          item.priceCents,
+          item.isAvailable,
+        ]),
+        subtotalCents: cart.subtotalCents,
+        systemFeeCents: cart.systemFeeCents,
+        totalCents: cart.totalCents,
+      }),
+    [cart],
+  );
 
-  if (!cart.signedIn) {
+  const [idempotencyKey, setIdempotencyKey] = useState(() =>
+    crypto.randomUUID(),
+  );
+
+  useEffect(() => {
+    setIdempotencyKey(crypto.randomUUID());
+  }, [cartSignature]);
+
+  if (!cart.signedIn || !cart.userId) {
     return (
       <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm space-y-4">
         <h1 className="text-xl font-bold text-slate-900">Your Shopping Cart</h1>
@@ -69,6 +107,8 @@ function CartCheckoutPage() {
     );
   }
 
+  const currentUserId = cart.userId;
+
   if (completedOrderId) {
     return (
       <div className="mx-auto max-w-lg rounded-2xl border border-emerald-200 bg-white p-8 text-center shadow-sm space-y-4">
@@ -79,7 +119,10 @@ function CartCheckoutPage() {
           Thank you for your order!
         </h1>
         <p className="text-xs text-slate-600">
-          Order reference: <strong className="text-slate-900">{completedOrderId.slice(0, 8).toUpperCase()}</strong>
+          Order reference:{" "}
+          <strong className="text-slate-900">
+            {completedOrderId.slice(0, 8).toUpperCase()}
+          </strong>
         </p>
         <div className="flex flex-wrap justify-center gap-3 pt-2">
           <Link
@@ -105,6 +148,7 @@ function CartCheckoutPage() {
     0,
     cart.minTransactionCents - cart.subtotalCents,
   );
+  const blockedByUnavailable = cart.hasUnavailableItems;
 
   async function handleQuantityChange(cartItemId: string, nextQty: number) {
     setErrorMessage(null);
@@ -141,6 +185,12 @@ function CartCheckoutPage() {
   async function handleCheckout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage(null);
+
+    if (blockedByUnavailable) {
+      setErrorMessage("Remove unavailable items before checking out.");
+      return;
+    }
+
     if (belowMinimum) {
       setErrorMessage(
         `Minimum order subtotal is ${formatPesos(cart.minTransactionCents)} before the ${formatPesos(cart.systemFeeCents)} system fee.`,
@@ -152,19 +202,38 @@ function CartCheckoutPage() {
     try {
       const order = await checkoutCartFn({
         data: {
+          expectedUserId: currentUserId,
+          idempotencyKey,
+          expectedItems: cart.items.map((item) => ({
+            productId: item.productId,
+            quantity: item.quantity,
+            unitPriceCents: item.priceCents,
+          })),
+          expectedSubtotalCents: cart.subtotalCents,
+          expectedSystemFeeCents: cart.systemFeeCents,
+          expectedTotalCents: cart.totalCents,
           deliveryAddress,
           contactPhone,
           notes,
           shippingCountry: "PH",
         },
       });
-      window.dispatchEvent(new Event("enjap:cart-updated"));
-      await router.invalidate();
       setCompletedOrderId(order.id);
+      window.dispatchEvent(new Event("enjap:cart-updated"));
+      try {
+        await router.invalidate();
+      } catch (refreshErr) {
+        console.error("Cart refresh after order commit failed:", refreshErr);
+      }
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : "Checkout failed.",
       );
+      try {
+        await router.invalidate();
+      } catch (refreshErr) {
+        console.error("Cart refresh after checkout error failed:", refreshErr);
+      }
     } finally {
       setCheckingOut(false);
     }
@@ -209,7 +278,11 @@ function CartCheckoutPage() {
             {cart.items.map((item) => (
               <div
                 key={item.cartItemId}
-                className="flex items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
+                className={`flex items-start justify-between gap-3 rounded-2xl border p-4 shadow-xs ${
+                  item.isAvailable
+                    ? "border-slate-200 bg-white"
+                    : "border-rose-200 bg-rose-50/50"
+                }`}
               >
                 <div className="flex min-w-0 items-start gap-3">
                   {item.imageUrl ? (
@@ -225,9 +298,16 @@ function CartCheckoutPage() {
                   )}
 
                   <div className="min-w-0">
-                    <h2 className="truncate text-sm font-bold text-slate-900">
-                      {item.name}
-                    </h2>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h2 className="truncate text-sm font-bold text-slate-900">
+                        {item.name}
+                      </h2>
+                      {!item.isAvailable ? (
+                        <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+                          Unavailable
+                        </span>
+                      ) : null}
+                    </div>
                     {item.storeName && item.storeSlug ? (
                       <Link
                         to="/stores/$slug"
@@ -240,6 +320,11 @@ function CartCheckoutPage() {
                     <p className="mt-1 text-xs font-semibold text-slate-700">
                       {formatPesos(item.priceCents)} each
                     </p>
+                    {!item.isAvailable && item.unavailableReason ? (
+                      <p className="mt-1 text-[11px] text-rose-700">
+                        {item.unavailableReason}
+                      </p>
+                    ) : null}
                   </div>
                 </div>
 
@@ -248,37 +333,41 @@ function CartCheckoutPage() {
                     {formatPesos(item.lineTotalCents)}
                   </p>
                   <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={updatingId === item.cartItemId}
-                      onClick={() =>
-                        void handleQuantityChange(
-                          item.cartItemId,
-                          item.quantity - 1,
-                        )
-                      }
-                      aria-label={`Decrease quantity for ${item.name}`}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                    >
-                      −
-                    </button>
-                    <span className="min-w-[20px] text-center text-xs font-semibold text-slate-900">
-                      {item.quantity}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={updatingId === item.cartItemId}
-                      onClick={() =>
-                        void handleQuantityChange(
-                          item.cartItemId,
-                          item.quantity + 1,
-                        )
-                      }
-                      aria-label={`Increase quantity for ${item.name}`}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                    >
-                      +
-                    </button>
+                    {item.isAvailable ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={updatingId === item.cartItemId}
+                          onClick={() =>
+                            void handleQuantityChange(
+                              item.cartItemId,
+                              item.quantity - 1,
+                            )
+                          }
+                          aria-label={`Decrease quantity for ${item.name}`}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          −
+                        </button>
+                        <span className="min-w-[20px] text-center text-xs font-semibold text-slate-900">
+                          {item.quantity}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={updatingId === item.cartItemId}
+                          onClick={() =>
+                            void handleQuantityChange(
+                              item.cartItemId,
+                              item.quantity + 1,
+                            )
+                          }
+                          aria-label={`Increase quantity for ${item.name}`}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          +
+                        </button>
+                      </>
+                    ) : null}
                     <button
                       type="button"
                       disabled={updatingId === item.cartItemId}
@@ -375,6 +464,12 @@ function CartCheckoutPage() {
               </div>
             </dl>
 
+            {blockedByUnavailable ? (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+                Remove unavailable items from your cart before checking out.
+              </div>
+            ) : null}
+
             {belowMinimum ? (
               <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
                 Minimum order is{" "}
@@ -386,7 +481,7 @@ function CartCheckoutPage() {
 
             <button
               type="submit"
-              disabled={checkingOut || belowMinimum}
+              disabled={checkingOut || belowMinimum || blockedByUnavailable}
               className="min-h-[42px] w-full rounded-lg bg-[#028187] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#02696e] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {checkingOut

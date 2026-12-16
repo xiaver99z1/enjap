@@ -529,6 +529,14 @@ function MobileAndAddressSection({
       return;
     }
 
+    if (
+      profile.phoneNumberVerified &&
+      profile.phoneNumber === parsed.data
+    ) {
+      setPhoneMsg("This mobile number is already verified on your account.");
+      return;
+    }
+
     setSendingOtp(true);
     try {
       const res = await authClient.phoneNumber.sendOtp({
@@ -570,7 +578,16 @@ function MobileAndAddressSection({
         disableSession: true,
       });
       if (res.error) {
-        setPhoneError(res.error.message ?? "Invalid OTP code.");
+        const rawMsg = res.error.message ?? "Invalid OTP code.";
+        if (
+          rawMsg.toLowerCase().includes("already") ||
+          rawMsg.toLowerCase().includes("unique") ||
+          rawMsg.toLowerCase().includes("duplicate")
+        ) {
+          setPhoneError("That mobile number is already registered to another account.");
+        } else {
+          setPhoneError(rawMsg);
+        }
         return;
       }
       setOtpSentTo(null);
@@ -579,8 +596,13 @@ function MobileAndAddressSection({
       setPhoneMsg("Mobile number registered and verified.");
       await onUpdated();
     } catch (err) {
+      const rawMsg =
+        err instanceof Error ? err.message : "Failed to verify mobile OTP.";
       setPhoneError(
-        err instanceof Error ? err.message : "Failed to verify mobile OTP.",
+        rawMsg.toLowerCase().includes("unique") ||
+          rawMsg.toLowerCase().includes("duplicate")
+          ? "That mobile number is already registered to another account."
+          : rawMsg,
       );
     } finally {
       setVerifyingOtp(false);
@@ -622,11 +644,14 @@ function MobileAndAddressSection({
     try {
       const lat = latText.trim().length > 0 ? Number(latText) : null;
       const lng = lngText.trim().length > 0 ? Number(lngText) : null;
-      if (lat !== null && !Number.isFinite(lat)) {
-        throw new Error("Latitude must be a valid number.");
+      if (lat !== null && (!Number.isFinite(lat) || lat < -90 || lat > 90)) {
+        throw new Error("Latitude must be between -90 and 90.");
       }
-      if (lng !== null && !Number.isFinite(lng)) {
-        throw new Error("Longitude must be a valid number.");
+      if (lng !== null && (!Number.isFinite(lng) || lng < -180 || lng > 180)) {
+        throw new Error("Longitude must be between -180 and 180.");
+      }
+      if ((lat === null) !== (lng === null)) {
+        throw new Error("Enter both latitude and longitude, or leave both blank.");
       }
 
       await updateDeliveryInfoFn({

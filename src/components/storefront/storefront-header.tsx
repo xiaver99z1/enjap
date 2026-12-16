@@ -32,6 +32,23 @@ export function StorefrontHeader({ branding }: StorefrontHeaderProps) {
   const menuRef = useRef<HTMLDivElement>(null);
 
   const user = session?.user;
+  const previousUserIdRef = useRef<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    if (isPending) {
+      return;
+    }
+    const currentId = user?.id ?? null;
+    if (
+      previousUserIdRef.current !== undefined &&
+      previousUserIdRef.current !== currentId
+    ) {
+      void router.invalidate().catch((err) => {
+        console.error("Failed to refresh routes after session change:", err);
+      });
+    }
+    previousUserIdRef.current = currentId;
+  }, [isPending, router, user?.id]);
 
   const refreshCartCount = useCallback(async () => {
     if (!user) {

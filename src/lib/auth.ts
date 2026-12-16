@@ -172,7 +172,7 @@ function createAuth() {
         signUpOnVerification: {
           getTempEmail: (phone) =>
             `${phone.replace(/[^0-9]/g, "")}@phone.enjap.local`,
-          getTempName: (phone) => `Customer ${phone.slice(-4)}`,
+          getTempName: () => "Enjap Customer",
         },
       }),
       // Must remain the final plugin so TanStack Start cookie mutations apply cleanly.

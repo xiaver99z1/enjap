@@ -22,6 +22,7 @@ export type Action =
 
 export type ResourceType =
   | "product"
+  | "store"
   | "cart"
   | "order"
   | "prescription"
@@ -51,7 +52,7 @@ export interface Resource {
   perishable?: boolean;
   isExpired?: boolean;
   isActive?: boolean;
-  stockQty?: number;
+  stockQty?: number | null;
   status?: string;
   prescriptionApproved?: boolean;
   hasOrderHistory?: boolean;
@@ -96,7 +97,11 @@ function evaluatePurchaseRules(
     return deny("Product is inactive and cannot be purchased.");
   }
 
-  if (resource.stockQty !== undefined && resource.stockQty <= 0) {
+  if (
+    resource.stockQty !== undefined &&
+    resource.stockQty !== null &&
+    resource.stockQty <= 0
+  ) {
     return deny("Product is out of stock.");
   }
 
@@ -393,6 +398,40 @@ function evaluateUserPolicy(
   return deny(`Unsupported user action '${action}'.`);
 }
 
+function evaluateStorePolicy(
+  subject: Subject | null,
+  action: Action,
+  resource: Resource,
+): PolicyDecision {
+  if (action === "read") {
+    if (resource.isActive === false) {
+      if (
+        subject &&
+        subject.emailVerified &&
+        subject.accountStatus === "active" &&
+        (subject.role === "inventory_manager" || isAdminOrSuperadmin(subject.role))
+      ) {
+        return allow("Active catalog staff may read inactive stores.");
+      }
+      return deny("Inactive stores are not publicly readable.");
+    }
+    return allow("Active store is publicly readable.");
+  }
+
+  if (!subject) {
+    return deny("Authentication required for store mutations.");
+  }
+
+  if (action === "create" || action === "update" || action === "delete") {
+    if (subject.role === "inventory_manager" || isAdminOrSuperadmin(subject.role)) {
+      return allow("Inventory manager, admin, or superadmin may manage stores.");
+    }
+    return deny("Only inventory manager, admin, or superadmin may manage stores.");
+  }
+
+  return deny(`Unsupported store action '${action}'.`);
+}
+
 function evaluateSiteSettingsPolicy(
   subject: Subject | null,
   action: Action,
@@ -422,9 +461,12 @@ export function evaluatePolicy(
   resource: Resource,
   environment: Environment = {},
 ): PolicyDecision {
-  // Public catalog read and public site branding read are permitted without a session.
+  // Public catalog read, active store read, and public site branding read are permitted without a session.
   if (resource.type === "product" && action === "read") {
     return evaluateProductPolicy(subject, action, resource);
+  }
+  if (resource.type === "store" && action === "read") {
+    return evaluateStorePolicy(subject, action, resource);
   }
   if (resource.type === "site_settings" && action === "read") {
     return evaluateSiteSettingsPolicy(subject, action);
@@ -461,6 +503,8 @@ export function evaluatePolicy(
   switch (resource.type) {
     case "product":
       return evaluateProductPolicy(subject, action, resource);
+    case "store":
+      return evaluateStorePolicy(subject, action, resource);
     case "prescription":
       return evaluatePrescriptionPolicy(subject, action, resource);
     case "order":

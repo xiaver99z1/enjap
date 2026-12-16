@@ -17,6 +17,15 @@ import {
   isSafeAssetSource,
   updateSiteBrandingSchema,
 } from "../validation/branding";
+import {
+  isSafeProductImageDataUrl,
+  optionalStockQtySchema,
+} from "../validation/product";
+import {
+  buildGoogleMapsEmbedUrl,
+  buildGoogleMapsSearchUrl,
+  storeCreateSchema,
+} from "../validation/stores";
 import { userGovernanceFormSchema } from "../validation/users";
 import {
   AVATAR_LIMITS,
@@ -229,5 +238,41 @@ describe("Auth & Setup Field Validation Schemas", () => {
         password: "any-existing-password",
       }),
     ).toBeNull();
+  });
+
+  it("validates store Google Maps URLs, optional product stock, and R2 image payloads", () => {
+    expect(
+      buildGoogleMapsSearchUrl("123 Mabini St, Manila", 14.5831, 120.9794),
+    ).toBe("https://www.google.com/maps/search/?api=1&query=14.5831%2C120.9794");
+    expect(buildGoogleMapsEmbedUrl("123 Mabini St, Manila", null, null)).toBe(
+      "https://maps.google.com/maps?q=123%20Mabini%20St%2C%20Manila&z=15&output=embed",
+    );
+
+    expect(
+      storeCreateSchema.safeParse({
+        name: "Aling Nena Carenderia",
+        address: "123 Mabini St, Manila",
+        googleMapsUrl: "javascript:alert(1)",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      storeCreateSchema.safeParse({
+        name: "Aling Nena Carenderia",
+        address: "123 Mabini St, Manila",
+        latitude: 14.5831,
+        longitude: 120.9794,
+      }).success,
+    ).toBe(true);
+
+    expect(optionalStockQtySchema.safeParse(null).success).toBe(true);
+    expect(optionalStockQtySchema.safeParse(undefined).success).toBe(true);
+    expect(optionalStockQtySchema.safeParse(15).success).toBe(true);
+    expect(optionalStockQtySchema.safeParse(-1).success).toBe(false);
+
+    expect(isSafeProductImageDataUrl("data:image/webp;base64,AAAA")).toBe(true);
+    expect(isSafeProductImageDataUrl("data:image/svg+xml;base64,AAAA")).toBe(
+      false,
+    );
   });
 });

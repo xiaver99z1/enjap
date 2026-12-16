@@ -1,6 +1,7 @@
 import { createFileRoute, useLoaderData } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { PromoCarousel } from "@/components/storefront/promo-carousel";
+import { buildGoogleMapsSearchUrl } from "@/lib/validation/stores";
 import { listProductsFn } from "@/server/functions/catalog";
 
 type StorefrontCategory = "office_supplies" | "food";
@@ -144,46 +145,85 @@ function HomePage() {
               {normalizedQuery ? ` for “${searchQuery.trim()}”` : ""}.
             </div>
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {filteredItems.map(({ product, food, officeSupply }) => (
-                <article
-                  key={product.id}
-                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
-                        {product.category === "office_supplies" ? "Office Supplies" : "Food"}
-                      </span>
-                      <span className="text-sm font-bold text-slate-900">
-                        {formatPrice(product.priceCents)}
-                      </span>
-                    </div>
-                    <h3 className="mt-3 text-base font-semibold text-slate-900">
-                      {product.name}
-                    </h3>
-                    <p className="mt-1 text-sm text-slate-600">{product.description}</p>
+            <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+              {filteredItems.map(({ product, store, officeSupply }) => {
+                const storeMapsUrl = store
+                  ? (store.googleMapsUrl ??
+                    buildGoogleMapsSearchUrl(
+                      store.address,
+                      store.latitude,
+                      store.longitude,
+                    ))
+                  : null;
 
-                    {food ? (
-                      <div className="mt-3 space-y-1 text-xs text-slate-500">
-                        <p>Storage: {food.storageRequirement}</p>
+                return (
+                  <article
+                    key={product.id}
+                    className="flex items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:flex-col sm:p-4"
+                  >
+                    {product.imageUrl ? (
+                      <div className="order-2 h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-slate-100 sm:order-1 sm:aspect-square sm:h-auto sm:w-full">
+                        <img
+                          src={product.imageUrl}
+                          alt={product.name}
+                          className="h-full w-full object-cover"
+                        />
                       </div>
                     ) : null}
 
-                    {officeSupply ? (
-                      <div className="mt-3 space-y-1 text-xs text-slate-500">
-                        <p>
-                          Brand: {officeSupply.brand} · Pack of {officeSupply.unitPackSize}
+                    <div className="order-1 min-w-0 flex-1 sm:order-2 sm:w-full">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700">
+                          {product.category === "office_supplies"
+                            ? "Office Supplies"
+                            : "Carenderia / Food"}
+                        </span>
+                        <span className="text-sm font-bold text-slate-900">
+                          {formatPrice(product.priceCents)}
+                        </span>
+                      </div>
+
+                      <h3 className="mt-2 text-base font-semibold text-slate-900">
+                        {product.name}
+                      </h3>
+                      <p className="mt-1 line-clamp-2 text-xs text-slate-600 sm:text-sm">
+                        {product.description}
+                      </p>
+
+                      {store ? (
+                        <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                          <span className="font-medium text-slate-800">
+                            {store.name}
+                          </span>
+                          {storeMapsUrl ? (
+                            <a
+                              href={storeMapsUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-semibold text-[#028187] hover:underline"
+                            >
+                              Google Map ↗
+                            </a>
+                          ) : null}
+                        </div>
+                      ) : null}
+
+                      {officeSupply ? (
+                        <p className="mt-2 text-xs text-slate-500">
+                          Brand: {officeSupply.brand} · Pack of{" "}
+                          {officeSupply.unitPackSize}
                         </p>
-                      </div>
-                    ) : null}
-                  </div>
+                      ) : null}
 
-                  <div className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-500">
-                    {product.stockQty} in stock
-                  </div>
-                </article>
-              ))}
+                      {product.stockQty !== null ? (
+                        <p className="mt-2 text-[11px] text-slate-500">
+                          {product.stockQty} in stock
+                        </p>
+                      ) : null}
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           )}
         </section>

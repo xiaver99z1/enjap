@@ -1,9 +1,29 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { ProfileSettings } from "@/components/profile/profile-settings";
-import { listMyOrdersFn, type OrderHistoryEntry } from "@/server/functions/orders";
+import {
+  type ProfileSection,
+  ProfileSettings,
+} from "@/components/profile/profile-settings";
+import {
+  listMyOrdersFn,
+  type OrderHistoryEntry,
+} from "@/server/functions/orders";
 import { getMyProfileFn } from "@/server/functions/profile";
 
 export const Route = createFileRoute("/profile")({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): {
+    section?: ProfileSection;
+    returnTo?: "/cart";
+  } => ({
+    section:
+      search.section === "address" ||
+      search.section === "orders" ||
+      search.section === "profile"
+        ? search.section
+        : undefined,
+    returnTo: search.returnTo === "/cart" ? "/cart" : undefined,
+  }),
   beforeLoad: async () => {
     const profile = await getMyProfileFn();
     if (!profile) {
@@ -28,9 +48,16 @@ export const Route = createFileRoute("/profile")({
 
 function CustomerProfilePage() {
   const { profile, orders, ordersError } = Route.useLoaderData();
+  const { section, returnTo } = Route.useSearch();
+
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <ProfileSettings profile={profile} orders={orders} />
+    <div className="space-y-6">
+      <ProfileSettings
+        profile={profile}
+        orders={orders}
+        initialSection={section ?? "profile"}
+        returnTo={returnTo}
+      />
       {ordersError ? (
         <p className="rounded-xl bg-rose-50 p-3 text-xs text-rose-700">
           {ordersError}

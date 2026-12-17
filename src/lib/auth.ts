@@ -1,19 +1,23 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { APIError, createAuthMiddleware } from "better-auth/api";
-import { phoneNumber } from "better-auth/plugins";
+import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 import { getDb } from "@/db";
 import * as schema from "@/db/schema";
 import {
+  LOGIN_CAPTCHA_THRESHOLD,
+  clearFailedLoginAttempts,
+  getFailedLoginCount,
+  recordFailedLoginAttempt,
+  verifyAndConsumeCaptchaFromHeaders,
+} from "./captcha";
+import {
   sendPasswordResetEmailMessage,
   sendVerificationEmailMessage,
 } from "./email";
-import { sendSmsOtpMessage } from "./sms";
 import { resolveServerBaseUrl, resolveTrustedOrigins } from "./url";
 import {
   FIELD_LIMITS,
-  normalizePhoneNumber,
   validateServerPasswordComplexity,
 } from "./validation/auth";
 
@@ -38,6 +42,36 @@ function runAuthBackgroundTask(promise: Promise<unknown>): void {
   void safePromise;
 }
 
+function extractBodyEmail(body: unknown): string {
+  if (!body || typeof body !== "object" || !("email" in body)) {
+    return "";
+  }
+  const raw = (body as { email?: unknown }).email;
+  return typeof raw === "string" ? raw.trim().toLowerCase() : "";
+}
+
+function buildSocialProviders() {
+  const env = process.env;
+  const providers: {
+    facebook?: { clientId: string; clientSecret: string };
+    google?: { clientId: string; clientSecret: string };
+  } = {};
+
+  const fbId = env.FACEBOOK_CLIENT_ID?.trim();
+  const fbSecret = env.FACEBOOK_CLIENT_SECRET?.trim();
+  if (fbId && fbSecret) {
+    providers.facebook = { clientId: fbId, clientSecret: fbSecret };
+  }
+
+  const googleId = env.GOOGLE_CLIENT_ID?.trim();
+  const googleSecret = env.GOOGLE_CLIENT_SECRET?.trim();
+  if (googleId && googleSecret) {
+    providers.google = { clientId: googleId, clientSecret: googleSecret };
+  }
+
+  return providers;
+}
+
 function createAuth() {
   const secret = process.env.BETTER_AUTH_SECRET;
   if (!secret || secret.length < 32) {
@@ -54,6 +88,7 @@ function createAuth() {
       provider: "pg",
       schema,
     }),
+    socialProviders: buildSocialProviders(),
     advanced: {
       backgroundTasks: {
         handler: runAuthBackgroundTask,
@@ -61,17 +96,6 @@ function createAuth() {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
-        if (
-          ctx.path?.startsWith("/phone-number") &&
-          ctx.body &&
-          typeof ctx.body === "object" &&
-          "phoneNumber" in ctx.body &&
-          typeof ctx.body.phoneNumber === "string"
-        ) {
-          (ctx.body as Record<string, unknown>).phoneNumber =
-            normalizePhoneNumber(ctx.body.phoneNumber);
-        }
-
         const errorMessage = validateServerPasswordComplexity(
           ctx.path,
           ctx.method,
@@ -79,6 +103,60 @@ function createAuth() {
         );
         if (errorMessage) {
           throw APIError.fromStatus("BAD_REQUEST", { message: errorMessage });
+        }
+
+        // Enforce CAPTCHA on HTTP sign-up and on HTTP sign-in after 3 failed attempts.
+        const isHttpRequest = Boolean(ctx.request);
+        const method = ctx.method?.toUpperCase() ?? "GET";
+        if (!isHttpRequest || method !== "POST") {
+          return;
+        }
+
+        const headers = ctx.headers ?? ctx.request?.headers;
+        if (ctx.path === "/sign-up/email") {
+          const valid = await verifyAndConsumeCaptchaFromHeaders(headers);
+          if (!valid) {
+            throw APIError.fromStatus("BAD_REQUEST", {
+              message: "Please complete the CAPTCHA verification correctly.",
+            });
+          }
+          return;
+        }
+
+        if (ctx.path === "/sign-in/email") {
+          const email = extractBodyEmail(ctx.body);
+          if (email) {
+            const failedCount = await getFailedLoginCount(email);
+            if (failedCount >= LOGIN_CAPTCHA_THRESHOLD) {
+              const valid = await verifyAndConsumeCaptchaFromHeaders(headers);
+              if (!valid) {
+                throw APIError.fromStatus("BAD_REQUEST", {
+                  message:
+                    "CAPTCHA verification is required after 3 failed sign-in attempts.",
+                });
+              }
+            }
+          }
+        }
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        const method = ctx.method?.toUpperCase() ?? "GET";
+        if (method !== "POST" || ctx.path !== "/sign-in/email") {
+          return;
+        }
+
+        const email = extractBodyEmail(ctx.body);
+        if (!email) {
+          return;
+        }
+
+        if (isAPIError(ctx.context.returned)) {
+          await recordFailedLoginAttempt(email);
+          return;
+        }
+
+        if (ctx.context.newSession) {
+          await clearFailedLoginAttempts(email);
         }
       }),
     },
@@ -137,6 +215,11 @@ function createAuth() {
           defaultValue: false,
           input: false,
         },
+        phoneNumber: {
+          type: "string",
+          required: false,
+          input: false,
+        },
         deliveryAddress: {
           type: "string",
           required: false,
@@ -160,32 +243,6 @@ function createAuth() {
       },
     },
     plugins: [
-      phoneNumber({
-        otpLength: 6,
-        expiresIn: 300,
-        allowedAttempts: 5,
-        phoneNumberValidator: (value) =>
-          /^\+[1-9]\d{7,14}$/.test(normalizePhoneNumber(value)),
-        sendOTP: async ({ phoneNumber: target, code }) => {
-          await sendSmsOtpMessage({
-            phoneNumber: target,
-            code,
-            purpose: "signin",
-          });
-        },
-        sendPasswordResetOTP: async ({ phoneNumber: target, code }) => {
-          await sendSmsOtpMessage({
-            phoneNumber: target,
-            code,
-            purpose: "reset",
-          });
-        },
-        signUpOnVerification: {
-          getTempEmail: (phone) =>
-            `${phone.replace(/[^0-9]/g, "")}@phone.enjap.local`,
-          getTempName: () => "Enjap Customer",
-        },
-      }),
       // Must remain the final plugin so TanStack Start cookie mutations apply cleanly.
       tanstackStartCookies(),
     ],

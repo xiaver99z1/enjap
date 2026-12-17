@@ -34,3 +34,22 @@ export const getAdminSessionFn = createServerFn({ method: "GET" }).handler(async
     } satisfies AdminProfileSummary,
   };
 });
+
+export interface SocialAuthProviderState {
+  facebookEnabled: boolean;
+  googleEnabled: boolean;
+}
+
+export const getSocialAuthProvidersFn = createServerFn({ method: "GET" }).handler(
+  async (): Promise<SocialAuthProviderState> => {
+    const env = process.env;
+    return {
+      facebookEnabled: Boolean(
+        env.FACEBOOK_CLIENT_ID?.trim() && env.FACEBOOK_CLIENT_SECRET?.trim(),
+      ),
+      googleEnabled: Boolean(
+        env.GOOGLE_CLIENT_ID?.trim() && env.GOOGLE_CLIENT_SECRET?.trim(),
+      ),
+    };
+  },
+);

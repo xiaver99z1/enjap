@@ -25,6 +25,24 @@ function formatPesos(cents: number): string {
   return `₱${(cents / 100).toFixed(2)}`;
 }
 
+function formatReadableError(err: unknown, fallback: string): string {
+  if (!(err instanceof Error) || !err.message) {
+    return fallback;
+  }
+  const msg = err.message.trim();
+  if (msg.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(msg) as Array<{ message?: string }>;
+      if (Array.isArray(parsed) && typeof parsed[0]?.message === "string") {
+        return parsed[0].message;
+      }
+    } catch {
+      return msg;
+    }
+  }
+  return msg;
+}
+
 function CartCheckoutRoute() {
   const { cart, profile } = Route.useLoaderData();
   const activeUserId = cart.userId ?? profile?.id ?? "anon";
@@ -46,11 +64,11 @@ function CartCheckoutPage({
 }) {
   const router = useRouter();
 
-  const [deliveryAddress, setDeliveryAddress] = useState(
-    profile?.deliveryAddress ?? "",
-  );
-  const [contactPhone, setContactPhone] = useState(profile?.phoneNumber ?? "");
-  const [notes, setNotes] = useState(profile?.deliveryNotes ?? "");
+  const deliveryAddress = (profile?.deliveryAddress ?? "").trim();
+  const contactPhone = (profile?.phoneNumber ?? "").trim();
+  const notes = (profile?.deliveryNotes ?? "").trim();
+  const hasDeliverySetup =
+    deliveryAddress.length >= 5 && contactPhone.length > 0;
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [checkingOut, setCheckingOut] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -86,7 +104,7 @@ function CartCheckoutPage({
       <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm space-y-4">
         <h1 className="text-xl font-bold text-slate-900">Your Shopping Cart</h1>
         <p className="text-xs text-slate-600">
-          Sign in with your email or mobile number + OTP to add items and place an order.
+          Sign in to add items and place an order.
         </p>
         <div className="flex flex-wrap justify-center gap-3">
           <button
@@ -205,6 +223,13 @@ function CartCheckoutPage({
       return;
     }
 
+    if (!hasDeliverySetup) {
+      setErrorMessage(
+        "Please set up your delivery address and mobile number in Profile before checking out.",
+      );
+      return;
+    }
+
     setCheckingOut(true);
     try {
       const order = await checkoutCartFn({
@@ -233,9 +258,7 @@ function CartCheckoutPage({
         console.error("Cart refresh after order commit failed:", refreshErr);
       }
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : "Checkout failed.",
-      );
+      setErrorMessage(formatReadableError(err, "Checkout failed."));
       try {
         await router.invalidate();
       } catch (refreshErr) {
@@ -398,58 +421,67 @@ function CartCheckoutPage({
             </h2>
 
             <div className="space-y-3 border-b border-slate-100 pb-4 text-xs">
-              <div>
-                <label
-                  htmlFor="checkout-address"
-                  className="block font-semibold text-slate-700"
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-800">
+                  Delivery Address &amp; Mobile
+                </span>
+                <Link
+                  to="/profile"
+                  search={{ section: "address", returnTo: "/cart" }}
+                  className="font-semibold text-[#028187] hover:underline"
                 >
-                  Delivery Address
-                </label>
-                <textarea
-                  id="checkout-address"
-                  rows={2}
-                  required
-                  value={deliveryAddress}
-                  onChange={(e) => setDeliveryAddress(e.target.value)}
-                  placeholder="House #, Street, Barangay, City"
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-[#028187] focus:outline-none"
-                />
+                  {hasDeliverySetup ? "Change →" : "Set up →"}
+                </Link>
               </div>
 
-              <div>
-                <label
-                  htmlFor="checkout-phone"
-                  className="block font-semibold text-slate-700"
-                >
-                  Contact Mobile Number
-                </label>
-                <input
-                  id="checkout-phone"
-                  type="tel"
-                  required
-                  value={contactPhone}
-                  onChange={(e) => setContactPhone(e.target.value)}
-                  placeholder="09171234567 or +639171234567"
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-[#028187] focus:outline-none"
-                />
+              <div className="rounded-xl bg-slate-50 p-3.5 space-y-2">
+                <div>
+                  <p className="text-[11px] font-medium text-slate-500">
+                    Delivery Address
+                  </p>
+                  <p
+                    className={`mt-0.5 font-semibold ${
+                      deliveryAddress.length >= 5
+                        ? "text-slate-900"
+                        : "text-amber-700"
+                    }`}
+                  >
+                    {deliveryAddress || "Not set yet"}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-[11px] font-medium text-slate-500">
+                    Contact Mobile Number
+                  </p>
+                  <p
+                    className={`mt-0.5 font-semibold ${
+                      contactPhone ? "text-slate-900" : "text-amber-700"
+                    }`}
+                  >
+                    {contactPhone || "Not set yet"}
+                  </p>
+                </div>
+
+                {notes ? (
+                  <div>
+                    <p className="text-[11px] font-medium text-slate-500">
+                      Delivery Notes
+                    </p>
+                    <p className="mt-0.5 text-slate-700">{notes}</p>
+                  </div>
+                ) : null}
               </div>
 
-              <div>
-                <label
-                  htmlFor="checkout-notes"
-                  className="block font-semibold text-slate-700"
+              {!hasDeliverySetup ? (
+                <Link
+                  to="/profile"
+                  search={{ section: "address", returnTo: "/cart" }}
+                  className="block w-full rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-center text-xs font-semibold text-amber-900 hover:bg-amber-100"
                 >
-                  Delivery Notes (optional)
-                </label>
-                <input
-                  id="checkout-notes"
-                  type="text"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Landmark, gate instructions, etc."
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-[#028187] focus:outline-none"
-                />
-              </div>
+                  Set up Delivery Address &amp; Mobile in Profile →
+                </Link>
+              ) : null}
             </div>
 
             <dl className="space-y-2 text-xs">
@@ -488,7 +520,12 @@ function CartCheckoutPage({
 
             <button
               type="submit"
-              disabled={checkingOut || belowMinimum || blockedByUnavailable}
+              disabled={
+                checkingOut ||
+                belowMinimum ||
+                blockedByUnavailable ||
+                !hasDeliverySetup
+              }
               className="min-h-[42px] w-full rounded-lg bg-[#028187] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#02696e] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {checkingOut

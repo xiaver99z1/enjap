@@ -1,5 +1,5 @@
 import { useForm } from "@tanstack/react-form";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { PasswordInput } from "@/components/ui/password-input";
 import { PasswordRequirements } from "@/components/ui/password-requirements";
 import { authClient } from "@/lib/auth-client";
@@ -9,27 +9,36 @@ import {
   extractFieldError,
   fullNameLiveSchema,
   fullNameSchema,
-  otpCodeSchema,
   passwordMaxSchema,
   passwordSchema,
-  phoneNumberSchema,
   signInFormSchema,
   signUpFormSchema,
 } from "@/lib/validation/auth";
+import { getLoginCaptchaStateFn } from "@/server/functions/captcha";
+import {
+  CaptchaField,
+  type CaptchaSubmissionValue,
+  buildCaptchaRequestHeaders,
+} from "./captcha-field";
 import { ForgotPasswordForm } from "./forgot-password-form";
 
-type AuthModalMode = "signin" | "signup" | "mobile" | "forgot";
+type AuthModalMode = "signin" | "signup" | "forgot";
 
 export function FrontAuthModal({
   open,
   logoUrl,
   siteName,
+  socialProviders,
   onClose,
   onAuthenticated,
 }: {
   open: boolean;
   logoUrl: string;
   siteName: string;
+  socialProviders: {
+    facebookEnabled: boolean;
+    googleEnabled: boolean;
+  };
   onClose: () => void;
   onAuthenticated: () => Promise<void>;
 }) {
@@ -40,7 +49,13 @@ export function FrontAuthModal({
   const [verificationEmailTarget, setVerificationEmailTarget] = useState<
     string | null
   >(null);
+  const [registrationCompletedEmail, setRegistrationCompletedEmail] = useState<
+    string | null
+  >(null);
   const [resending, setResending] = useState(false);
+  const [socialBusy, setSocialBusy] = useState<"facebook" | "google" | null>(
+    null,
+  );
 
   useEffect(() => {
     if (!open) {
@@ -60,7 +75,8 @@ export function FrontAuthModal({
   }
 
   async function handleResendVerification() {
-    if (!verificationEmailTarget) {
+    const targetEmail = registrationCompletedEmail ?? verificationEmailTarget;
+    if (!targetEmail) {
       setErrorMessage("Enter your email address first to resend verification.");
       return;
     }
@@ -69,20 +85,61 @@ export function FrontAuthModal({
     setResending(true);
     try {
       const res = await authClient.sendVerificationEmail({
-        email: verificationEmailTarget,
+        email: targetEmail,
         callbackURL: "/",
       });
       if (res.error) {
-        setErrorMessage(res.error.message ?? "Failed to resend verification email.");
+        setErrorMessage(
+          res.error.message ?? "Failed to resend verification email.",
+        );
         return;
       }
       setInfoMessage("Verification email sent. Please check your inbox.");
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : "Failed to resend verification email.",
+        err instanceof Error
+          ? err.message
+          : "Failed to resend verification email.",
       );
     } finally {
       setResending(false);
+    }
+  }
+
+  async function handleSocialAuth(provider: "facebook" | "google") {
+    setErrorMessage(null);
+    setInfoMessage(null);
+    if (provider === "facebook" && !socialProviders.facebookEnabled) {
+      setErrorMessage(
+        "Facebook sign-in is not configured yet. Add FACEBOOK_CLIENT_ID and FACEBOOK_CLIENT_SECRET in .env.",
+      );
+      return;
+    }
+    if (provider === "google" && !socialProviders.googleEnabled) {
+      setErrorMessage(
+        "Google sign-in is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env.",
+      );
+      return;
+    }
+
+    setSocialBusy(provider);
+    try {
+      const callbackURL = `${window.location.pathname || "/"}${window.location.search || ""}`;
+      const res = await authClient.signIn.social({
+        provider,
+        callbackURL,
+      });
+      if (res?.error) {
+        setErrorMessage(
+          res.error.message ?? `Failed to sign in with ${provider}.`,
+        );
+      }
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : `Social sign-in failed.`,
+      );
+    } finally {
+      setSocialBusy(null);
     }
   }
 
@@ -91,7 +148,10 @@ export function FrontAuthModal({
     setErrorMessage(null);
     setInfoMessage(null);
     setVerificationEmailTarget(null);
+    setRegistrationCompletedEmail(null);
   }
+
+  const showSocialButtons = mode === "signin" || (mode === "signup" && !registrationCompletedEmail);
 
   return (
     <div
@@ -138,17 +198,6 @@ export function FrontAuthModal({
           </button>
           <button
             type="button"
-            onClick={() => switchMode("mobile")}
-            className={`flex-1 rounded-md py-2 transition-colors ${
-              mode === "mobile"
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-600"
-            }`}
-          >
-            Mobile OTP
-          </button>
-          <button
-            type="button"
             onClick={() => switchMode("signup")}
             className={`flex-1 rounded-md py-2 transition-colors ${
               mode === "signup"
@@ -167,25 +216,6 @@ export function FrontAuthModal({
               redirectTo="/reset-password"
               submitButtonClassName="w-full rounded-lg bg-[#028187] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#02696e] disabled:opacity-50"
               onBackToSignIn={() => switchMode("signin")}
-            />
-          ) : mode === "mobile" ? (
-            <MobileOtpForm
-              onOtpSent={(normalizedPhone) => {
-                setErrorMessage(null);
-                setInfoMessage(
-                  `Verification code sent to ${normalizedPhone}. Enter the 6-digit OTP below.`,
-                );
-              }}
-              onSuccess={async () => {
-                setErrorMessage(null);
-                setInfoMessage(null);
-                await onAuthenticated();
-                onClose();
-              }}
-              onError={(msg) => {
-                setInfoMessage(null);
-                setErrorMessage(msg);
-              }}
             />
           ) : mode === "signin" ? (
             <FrontSignInForm
@@ -209,13 +239,37 @@ export function FrontAuthModal({
                 }
               }}
             />
+          ) : registrationCompletedEmail ? (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-900">
+                <p className="font-semibold">
+                  Account created. Please check your email and verify your address before signing in.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                disabled={resending}
+                onClick={() => void handleResendVerification()}
+                className="w-full rounded-lg border border-slate-300 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                {resending ? "Sending..." : "Resend verification email"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => switchMode("signin")}
+                className="w-full rounded-lg bg-[#028187] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#02696e]"
+              >
+                Back to Email Sign In
+              </button>
+            </div>
           ) : (
             <FrontSignUpForm
               onSuccess={async (createdEmail) => {
                 setErrorMessage(null);
-                setInfoMessage(
-                  "Account created. Please check your email and verify your address before signing in.",
-                );
+                setInfoMessage(null);
+                setRegistrationCompletedEmail(createdEmail);
                 setVerificationEmailTarget(createdEmail);
               }}
               onError={(msg) => {
@@ -225,6 +279,46 @@ export function FrontAuthModal({
             />
           )}
         </div>
+
+        {showSocialButtons ? (
+          <div className="mt-5 space-y-2.5 border-t border-slate-100 pt-4">
+            <p className="text-center text-[11px] font-medium text-slate-400">
+              or continue with
+            </p>
+            <button
+              type="button"
+              disabled={socialBusy !== null}
+              onClick={() => void handleSocialAuth("facebook")}
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#1877F2] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#166FE5] disabled:opacity-50"
+            >
+              <FacebookIcon />
+              <span>
+                {socialBusy === "facebook"
+                  ? "Connecting to Facebook..."
+                  : mode === "signup"
+                    ? "Sign up with Facebook"
+                    : "Continue with Facebook"}
+              </span>
+            </button>
+
+            {socialProviders.googleEnabled ? (
+              <button
+                type="button"
+                disabled={socialBusy !== null}
+                onClick={() => void handleSocialAuth("google")}
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
+              >
+                <span>
+                  {socialBusy === "google"
+                    ? "Connecting to Google..."
+                    : mode === "signup"
+                      ? "Sign up with Google"
+                      : "Continue with Google"}
+                </span>
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
         {infoMessage ? (
           <p className="mt-4 rounded-lg bg-emerald-50 p-3 text-xs text-emerald-800">
@@ -238,7 +332,7 @@ export function FrontAuthModal({
           </p>
         ) : null}
 
-        {verificationEmailTarget ? (
+        {verificationEmailTarget && !registrationCompletedEmail ? (
           <button
             type="button"
             disabled={resending}
@@ -253,212 +347,34 @@ export function FrontAuthModal({
   );
 }
 
-function MobileOtpForm({
-  onOtpSent,
-  onSuccess,
-  onError,
-}: {
-  onOtpSent: (normalizedPhone: string) => void;
-  onSuccess: () => Promise<void>;
-  onError: (message: string) => void;
-}) {
-  const [phoneInput, setPhoneInput] = useState("");
-  const [fullNameInput, setFullNameInput] = useState("");
-  const [otpInput, setOtpInput] = useState("");
-  const [otpSentTo, setOtpSentTo] = useState<string | null>(null);
-  const [sendingOtp, setSendingOtp] = useState(false);
-  const [verifyingOtp, setVerifyingOtp] = useState(false);
-
-  async function handleSendOtp(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const parsedPhone = phoneNumberSchema.safeParse(phoneInput);
-    if (!parsedPhone.success) {
-      onError(
-        parsedPhone.error.issues[0]?.message ?? "Enter a valid mobile number.",
-      );
-      return;
-    }
-
-    if (fullNameInput.trim().length > 0) {
-      const parsedName = fullNameSchema.safeParse(fullNameInput);
-      if (!parsedName.success) {
-        onError(
-          parsedName.error.issues[0]?.message ?? "Enter a valid full name.",
-        );
-        return;
-      }
-    }
-
-    setSendingOtp(true);
-    try {
-      const res = await authClient.phoneNumber.sendOtp({
-        phoneNumber: parsedPhone.data,
-      });
-      if (res.error) {
-        onError(res.error.message ?? "Failed to send SMS OTP.");
-        return;
-      }
-      setOtpSentTo(parsedPhone.data);
-      onOtpSent(parsedPhone.data);
-    } catch (err) {
-      onError(err instanceof Error ? err.message : "Failed to send SMS OTP.");
-    } finally {
-      setSendingOtp(false);
-    }
-  }
-
-  async function handleVerifyOtp(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!otpSentTo) {
-      onError("Send an OTP code first.");
-      return;
-    }
-
-    const parsedOtp = otpCodeSchema.safeParse(otpInput);
-    if (!parsedOtp.success) {
-      onError(parsedOtp.error.issues[0]?.message ?? "Enter the 6-digit OTP code.");
-      return;
-    }
-
-    setVerifyingOtp(true);
-    try {
-      const res = await authClient.phoneNumber.verify({
-        phoneNumber: otpSentTo,
-        code: parsedOtp.data,
-      });
-      if (res.error) {
-        onError(res.error.message ?? "Invalid or expired OTP code.");
-        return;
-      }
-
-      const trimmedName = fullNameInput.trim();
-      if (trimmedName.length >= 2) {
-        const currentUserName = res.data?.user?.name ?? "";
-        if (
-          !currentUserName ||
-          currentUserName === "Enjap Customer" ||
-          currentUserName.startsWith("Customer ")
-        ) {
-          const nameRes = await authClient.updateUser({ name: trimmedName });
-          if (nameRes?.error) {
-            onError(
-              nameRes.error.message ??
-                "Signed in, but could not update your display name.",
-            );
-            return;
-          }
-        }
-      }
-
-      await onSuccess();
-    } catch (err) {
-      onError(err instanceof Error ? err.message : "OTP verification failed.");
-    } finally {
-      setVerifyingOtp(false);
-    }
-  }
-
-  return (
-    <div className="space-y-4">
-      <form onSubmit={(e) => void handleSendOtp(e)} noValidate className="space-y-3">
-        <div>
-          <label
-            htmlFor="mobile-otp-phone"
-            className="block text-xs font-semibold text-slate-700"
-          >
-            Mobile Number
-          </label>
-          <input
-            id="mobile-otp-phone"
-            type="tel"
-            required
-            autoComplete="tel"
-            value={phoneInput}
-            onChange={(e) => setPhoneInput(e.target.value)}
-            placeholder="09171234567 or +639171234567"
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#028187] focus:outline-none"
-          />
-        </div>
-
-        <div>
-          <label
-            htmlFor="mobile-otp-name"
-            className="block text-xs font-semibold text-slate-700"
-          >
-            Full Name (optional for new mobile registration)
-          </label>
-          <input
-            id="mobile-otp-name"
-            type="text"
-            autoComplete="name"
-            value={fullNameInput}
-            onChange={(e) => setFullNameInput(e.target.value)}
-            placeholder="Juan Dela Cruz"
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#028187] focus:outline-none"
-          />
-        </div>
-
-        <button
-          type="submit"
-          disabled={sendingOtp}
-          className="w-full rounded-lg border border-[#028187] bg-teal-50 px-4 py-2 text-xs font-semibold text-[#028187] transition-colors hover:bg-teal-100 disabled:opacity-50"
-        >
-          {sendingOtp
-            ? "Sending OTP..."
-            : otpSentTo
-              ? "Resend OTP Code"
-              : "Send OTP Code"}
-        </button>
-      </form>
-
-      {otpSentTo ? (
-        <form
-          onSubmit={(e) => void handleVerifyOtp(e)}
-          noValidate
-          className="space-y-3 border-t border-slate-200 pt-4"
-        >
-          <div>
-            <label
-              htmlFor="mobile-otp-code"
-              className="block text-xs font-semibold text-slate-700"
-            >
-              6-Digit OTP Code
-            </label>
-            <input
-              id="mobile-otp-code"
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              required
-              value={otpInput}
-              onChange={(e) => setOtpInput(e.target.value)}
-              placeholder="123456"
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-center text-base font-semibold tracking-widest focus:border-[#028187] focus:outline-none"
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={verifyingOtp}
-            className="w-full rounded-lg bg-[#028187] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#02696e] disabled:opacity-50"
-          >
-            {verifyingOtp ? "Verifying..." : "Verify OTP & Sign In"}
-          </button>
-        </form>
-      ) : null}
-    </div>
-  );
-}
-
 function FrontSignInForm({
   onForgotPassword,
   onSuccess,
   onError,
 }: {
-  onForgotPassword: (typedEmail: string) => void;
+  onForgotPassword: (email: string) => void;
   onSuccess: () => Promise<void>;
   onError: (message: string, unverifiedEmail?: string) => void;
 }) {
+  const [captchaRequired, setCaptchaRequired] = useState(false);
+  const [captchaValue, setCaptchaValue] = useState<CaptchaSubmissionValue | null>(
+    null,
+  );
+  const [captchaRefreshSignal, setCaptchaRefreshSignal] = useState(0);
+
+  const checkCaptchaState = useCallback(async (email: string) => {
+    const trimmed = email.trim();
+    if (!trimmed) {
+      return;
+    }
+    try {
+      const state = await getLoginCaptchaStateFn({ data: { email: trimmed } });
+      setCaptchaRequired(state.required);
+    } catch (err) {
+      console.error("Failed to check login CAPTCHA requirement:", err);
+    }
+  }, []);
+
   const form = useForm({
     defaultValues: {
       email: "",
@@ -470,11 +386,42 @@ function FrontSignInForm({
     onSubmit: async ({ value }) => {
       try {
         const parsed = signInFormSchema.parse(value);
-        const res = await authClient.signIn.email({
-          email: parsed.email,
-          password: parsed.password,
+        const state = await getLoginCaptchaStateFn({
+          data: { email: parsed.email },
         });
+        const needsCaptcha = captchaRequired || state.required;
+        if (state.required && !captchaRequired) {
+          setCaptchaRequired(true);
+          onError(
+            "CAPTCHA verification is required after 3 failed sign-in attempts.",
+          );
+          return;
+        }
+
+        const headers = needsCaptcha
+          ? buildCaptchaRequestHeaders(captchaValue)
+          : {};
+        if (needsCaptcha && Object.keys(headers).length === 0) {
+          onError("Please complete the CAPTCHA verification.");
+          return;
+        }
+
+        const res = await authClient.signIn.email(
+          {
+            email: parsed.email,
+            password: parsed.password,
+          },
+          { headers },
+        );
         if (res.error) {
+          const nextState = await getLoginCaptchaStateFn({
+            data: { email: parsed.email },
+          }).catch(() => ({ required: needsCaptcha, failedCount: 0 }));
+          setCaptchaRequired(nextState.required);
+          if (nextState.required) {
+            setCaptchaRefreshSignal((n) => n + 1);
+          }
+
           if (res.error.status === 403) {
             onError(
               "Please verify your email address before signing in.",
@@ -485,6 +432,7 @@ function FrontSignInForm({
           }
           return;
         }
+
         await onSuccess();
       } catch (err) {
         onError(
@@ -526,7 +474,10 @@ function FrontSignInForm({
                 required
                 autoComplete="email"
                 value={field.state.value}
-                onBlur={field.handleBlur}
+                onBlur={() => {
+                  field.handleBlur();
+                  void checkCaptchaState(field.state.value);
+                }}
                 onChange={(e) => field.handleChange(e.target.value)}
                 aria-invalid={Boolean(fieldError)}
                 className={`mt-1 w-full rounded-lg border px-3 py-2 text-sm focus:outline-none ${
@@ -579,6 +530,13 @@ function FrontSignInForm({
         }}
       </form.Field>
 
+      {captchaRequired ? (
+        <CaptchaField
+          refreshSignal={captchaRefreshSignal}
+          onChange={setCaptchaValue}
+        />
+      ) : null}
+
       <form.Subscribe selector={(state) => state.isSubmitting}>
         {(isSubmitting) => (
           <button
@@ -601,6 +559,11 @@ function FrontSignUpForm({
   onSuccess: (email: string) => Promise<void>;
   onError: (message: string) => void;
 }) {
+  const [captchaValue, setCaptchaValue] = useState<CaptchaSubmissionValue | null>(
+    null,
+  );
+  const [captchaRefreshSignal, setCaptchaRefreshSignal] = useState(0);
+
   const form = useForm({
     defaultValues: {
       name: "",
@@ -613,17 +576,28 @@ function FrontSignUpForm({
     onSubmit: async ({ value }) => {
       try {
         const parsed = signUpFormSchema.parse(value);
-        const res = await authClient.signUp.email({
-          name: parsed.name,
-          email: parsed.email,
-          password: parsed.password,
-        });
+        const headers = buildCaptchaRequestHeaders(captchaValue);
+        if (Object.keys(headers).length === 0) {
+          onError("Please complete the CAPTCHA verification.");
+          return;
+        }
+
+        const res = await authClient.signUp.email(
+          {
+            name: parsed.name,
+            email: parsed.email,
+            password: parsed.password,
+          },
+          { headers },
+        );
         if (res.error) {
+          setCaptchaRefreshSignal((n) => n + 1);
           onError(res.error.message ?? "Sign-up failed.");
           return;
         }
         await onSuccess(parsed.email);
       } catch (err) {
+        setCaptchaRefreshSignal((n) => n + 1);
         onError(err instanceof Error ? err.message : "Sign-up request failed.");
       }
     },
@@ -749,6 +723,11 @@ function FrontSignUpForm({
         }}
       </form.Field>
 
+      <CaptchaField
+        refreshSignal={captchaRefreshSignal}
+        onChange={setCaptchaValue}
+      />
+
       <form.Subscribe selector={(state) => state.isSubmitting}>
         {(isSubmitting) => (
           <button
@@ -761,5 +740,13 @@ function FrontSignUpForm({
         )}
       </form.Subscribe>
     </form>
+  );
+}
+
+function FacebookIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4">
+      <path d="M22 12.07C22 6.48 17.52 2 12 2S2 6.48 2 12.07c0 4.99 3.66 9.13 8.44 9.88v-6.99H7.9v-2.89h2.54V9.85c0-2.51 1.49-3.9 3.78-3.9 1.09 0 2.23.2 2.23.2v2.46h-1.26c-1.24 0-1.63.77-1.63 1.56v1.88h2.78l-.44 2.89h-2.34v6.99C18.34 21.2 22 17.06 22 12.07z" />
+    </svg>
   );
 }

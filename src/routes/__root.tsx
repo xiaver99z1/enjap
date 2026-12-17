@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import { StorefrontHeader } from "@/components/storefront/storefront-header";
 import { DEFAULT_SITE_BRANDING } from "@/lib/validation/branding";
 import { getSiteSettingsFn } from "@/server/functions/branding";
+import { getSocialAuthProvidersFn } from "@/server/functions/session";
 import appCss from "@/styles/app.css?url";
 
 function normalizePathname(pathname: string): string {
@@ -20,11 +21,17 @@ function normalizePathname(pathname: string): string {
 export const Route = createRootRoute({
   loader: async () => {
     try {
-      const branding = await getSiteSettingsFn();
-      return { branding };
+      const [branding, socialProviders] = await Promise.all([
+        getSiteSettingsFn(),
+        getSocialAuthProvidersFn(),
+      ]);
+      return { branding, socialProviders };
     } catch (err) {
-      console.error("Failed to load site branding settings:", err);
-      return { branding: { ...DEFAULT_SITE_BRANDING } };
+      console.error("Failed to load site settings:", err);
+      return {
+        branding: { ...DEFAULT_SITE_BRANDING },
+        socialProviders: { facebookEnabled: false, googleEnabled: false },
+      };
     }
   },
   head: ({ loaderData }) => {
@@ -47,7 +54,7 @@ export const Route = createRootRoute({
 });
 
 function RootComponent() {
-  const { branding } = Route.useLoaderData();
+  const { branding, socialProviders } = Route.useLoaderData();
   const pathname = useRouterState({
     select: (state) => normalizePathname(state.location.pathname),
   });
@@ -68,7 +75,7 @@ function RootComponent() {
   return (
     <RootDocument>
       <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-        <StorefrontHeader branding={branding} />
+        <StorefrontHeader branding={branding} socialProviders={socialProviders} />
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
           <Outlet />

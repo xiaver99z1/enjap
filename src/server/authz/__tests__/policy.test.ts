@@ -771,11 +771,39 @@ describe("ABAC Policy Engine", () => {
 
     it("allows riders to read order queue and fulfill unassigned or own claimed orders only", () => {
       const riderA = makeSubject({ id: "rider-a", role: "rider" });
+      const support = makeSubject({ id: "sup-1", role: "support" });
       const customer = makeSubject({ id: "cust-1", role: "customer" });
 
       expect(
         evaluatePolicy(riderA, "read", { type: "order", id: "delivery_queue" })
           .allowed,
+      ).toBe(true);
+      expect(
+        evaluatePolicy(support, "read", { type: "order", id: "delivery_queue" })
+          .allowed,
+      ).toBe(false);
+      expect(
+        evaluatePolicy(riderA, "read", {
+          type: "order",
+          id: "ord-other",
+          ownerId: "cust-1",
+          riderId: "rider-b",
+        }).allowed,
+      ).toBe(false);
+      expect(
+        evaluatePolicy(riderA, "read", {
+          type: "order",
+          id: "ord-unassigned",
+          ownerId: "cust-1",
+        }).allowed,
+      ).toBe(false);
+      expect(
+        evaluatePolicy(riderA, "read", {
+          type: "order",
+          id: "ord-mine",
+          ownerId: "cust-1",
+          riderId: "rider-a",
+        }).allowed,
       ).toBe(true);
       expect(
         evaluatePolicy(riderA, "fulfill", { type: "order", id: "ord-1" }).allowed,
@@ -792,6 +820,23 @@ describe("ABAC Policy Engine", () => {
           type: "order",
           id: "ord-1",
           ownerId: "rider-b",
+        }).allowed,
+      ).toBe(false);
+      expect(
+        evaluatePolicy(riderA, "fulfill", {
+          type: "order",
+          id: "ord-orphan",
+          status: "going_to_store",
+        }).allowed,
+      ).toBe(false);
+      expect(
+        evaluatePolicy(riderA, "fulfill", {
+          type: "order",
+          id: "ord-rx-rejected",
+          riderId: "rider-a",
+          status: "going_to_store",
+          requiresPrescription: true,
+          prescriptionApproved: false,
         }).allowed,
       ).toBe(false);
       expect(

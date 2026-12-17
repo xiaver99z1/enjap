@@ -34,12 +34,27 @@ export const USER_GOVERNANCE_LIMITS = {
   LICENSE_ID_MAX: 120,
 } as const;
 
-export const createStaffUserSchema = z.object({
+export const createStaffFormSchema = z.object({
   name: fullNameSchema,
   email: emailSchema,
   phoneNumber: z
     .string()
     .trim()
+    .refine(
+      (val) => val.length === 0 || phoneNumberSchema.safeParse(val).success,
+      "Enter a valid mobile number (e.g., 09171234567 or +639171234567).",
+    ),
+  password: passwordSchema,
+  role: z.enum(STAFF_CREATE_ROLES),
+});
+
+export const createStaffUserSchema = z.object({
+  name: fullNameSchema,
+  email: emailSchema,
+  phoneNumber: z
+    .union([z.string(), z.null()])
+    .optional()
+    .transform((val) => (val ?? "").trim())
     .refine(
       (val) => val.length === 0 || phoneNumberSchema.safeParse(val).success,
       "Enter a valid mobile number (e.g., 09171234567 or +639171234567).",

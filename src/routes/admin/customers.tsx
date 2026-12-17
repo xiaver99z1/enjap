@@ -1,6 +1,9 @@
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
-import { ACCOUNT_STATUSES } from "@/lib/validation/users";
+import {
+  ACCOUNT_STATUSES,
+  ASSIGNABLE_ROLES,
+} from "@/lib/validation/users";
 import { getCurrentSubjectFn } from "@/server/functions/session";
 import {
   type DirectoryUserRecord,
@@ -29,6 +32,15 @@ export const Route = createFileRoute("/admin/customers")({
 function formatPesos(cents: number): string {
   return `₱${(cents / 100).toFixed(2)}`;
 }
+
+const ROLE_LABELS: Record<string, string> = {
+  customer: "Customer",
+  rider: "Rider",
+  admin: "Admin",
+  support: "Support",
+  inventory_manager: "Inventory Manager",
+  pharmacist: "Pharmacist",
+};
 
 function AdminCustomersPage() {
   const { customers } = Route.useLoaderData();
@@ -115,10 +127,15 @@ function AdminCustomersPage() {
                       </p>
                     </td>
                     <td className="px-4 py-3.5 text-slate-800">
-                      <span className="font-semibold">{c.orderCount}</span>{" "}
-                      <span className="text-[11px] text-slate-500">
-                        ({formatPesos(c.totalSpentCents)})
-                      </span>
+                      <p>
+                        <span className="font-semibold">{c.orderCount}</span>{" "}
+                        <span className="text-[11px] text-slate-500">
+                          orders ({formatPesos(c.totalOrderValueCents)})
+                        </span>
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        Settled: {formatPesos(c.settledSpentCents)}
+                      </p>
                     </td>
                     <td className="px-4 py-3.5">
                       <span
@@ -172,9 +189,14 @@ function CustomerDetailModal({
   onClose: () => void;
   onSaved: (message: string) => Promise<void>;
 }) {
+  const initialRole =
+    customer.role === "superadmin" ? ("customer" as const) : customer.role;
+  const [role, setRole] =
+    useState<(typeof ASSIGNABLE_ROLES)[number]>(initialRole);
   const [status, setStatus] = useState<(typeof ACCOUNT_STATUSES)[number]>(
     customer.accountStatus,
   );
+  const [ageVerified, setAgeVerified] = useState(customer.ageVerified);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -190,20 +212,36 @@ function CustomerDetailModal({
 
   async function handleSave(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (status === customer.accountStatus) {
+    const patch: {
+      userId: string;
+      role?: (typeof ASSIGNABLE_ROLES)[number];
+      accountStatus?: (typeof ACCOUNT_STATUSES)[number];
+      ageVerified?: boolean;
+    } = { userId: customer.id };
+
+    if (role !== customer.role) {
+      patch.role = role;
+    }
+    if (status !== customer.accountStatus) {
+      patch.accountStatus = status;
+    }
+    if (ageVerified !== customer.ageVerified) {
+      patch.ageVerified = ageVerified;
+    }
+
+    if (Object.keys(patch).length === 1) {
       onClose();
       return;
     }
+
     setSaving(true);
     setErrorMessage(null);
     try {
-      await updateUserGovernanceFn({
-        data: { userId: customer.id, accountStatus: status },
-      });
-      await onSaved(`Updated account status for ${customer.name}.`);
+      await updateUserGovernanceFn({ data: patch });
+      await onSaved(`Updated settings for ${customer.name}.`);
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : "Failed to update customer status.",
+        err instanceof Error ? err.message : "Failed to update customer.",
       );
     } finally {
       setSaving(false);
@@ -267,42 +305,77 @@ function CustomerDetailModal({
             </div>
           ) : null}
           <div>
-            <dt className="text-slate-500">Total Orders</dt>
+            <dt className="text-slate-500">Non-Cancelled Orders</dt>
             <dd className="font-semibold text-slate-900">
-              {customer.orderCount}
+              {customer.orderCount} ({formatPesos(customer.totalOrderValueCents)})
             </dd>
           </div>
           <div>
-            <dt className="text-slate-500">Total Spent</dt>
+            <dt className="text-slate-500">Settled / Delivered Value</dt>
             <dd className="font-semibold text-slate-900">
-              {formatPesos(customer.totalSpentCents)}
+              {formatPesos(customer.settledSpentCents)}
             </dd>
           </div>
         </dl>
 
         <form onSubmit={(e) => void handleSave(e)} className="mt-4 space-y-4">
-          <div>
-            <label
-              htmlFor="customer-account-status"
-              className="block text-xs font-semibold text-slate-700"
-            >
-              Account Status
-            </label>
-            <select
-              id="customer-account-status"
-              value={status}
-              onChange={(e) =>
-                setStatus(e.target.value as (typeof ACCOUNT_STATUSES)[number])
-              }
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#028187] focus:outline-none"
-            >
-              {ACCOUNT_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="customer-role"
+                className="block text-xs font-semibold text-slate-700"
+              >
+                Role
+              </label>
+              <select
+                id="customer-role"
+                value={role}
+                onChange={(e) =>
+                  setRole(e.target.value as (typeof ASSIGNABLE_ROLES)[number])
+                }
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#028187] focus:outline-none"
+              >
+                {ASSIGNABLE_ROLES.map((r) => (
+                  <option key={r} value={r}>
+                    {ROLE_LABELS[r] ?? r}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="customer-account-status"
+                className="block text-xs font-semibold text-slate-700"
+              >
+                Account Status
+              </label>
+              <select
+                id="customer-account-status"
+                value={status}
+                onChange={(e) =>
+                  setStatus(e.target.value as (typeof ACCOUNT_STATUSES)[number])
+                }
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#028187] focus:outline-none"
+              >
+                {ACCOUNT_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
+
+          <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+            <input
+              type="checkbox"
+              checked={ageVerified}
+              onChange={(e) => setAgeVerified(e.target.checked)}
+              className="h-4 w-4 rounded border-slate-300 text-[#028187]"
+            />
+            Age Verified
+          </label>
 
           {errorMessage ? (
             <p className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">

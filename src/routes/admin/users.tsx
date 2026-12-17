@@ -8,8 +8,9 @@ import {
   ACCOUNT_STATUSES,
   ASSIGNABLE_ROLES,
   STAFF_CREATE_ROLES,
+  createStaffFormSchema,
   createStaffUserSchema,
-  userRoleStatusFormSchema,
+  userGovernanceFormSchema,
 } from "@/lib/validation/users";
 import { getCurrentSubjectFn } from "@/server/functions/session";
 import {
@@ -242,7 +243,7 @@ function AddStaffModal({
       role: "rider" as (typeof STAFF_CREATE_ROLES)[number],
     },
     validators: {
-      onSubmit: createStaffUserSchema,
+      onSubmit: createStaffFormSchema,
     },
     onSubmit: async ({ value }) => {
       setErrorMessage(null);
@@ -250,7 +251,7 @@ function AddStaffModal({
         const parsed = createStaffUserSchema.parse(value);
         const created = await createStaffUserFn({ data: parsed });
         await onCreated(
-          `Created ${formatRoleLabel(created.role)} account for ${created.name}.`,
+          `Created ${formatRoleLabel(created.role)} account for ${created.name}. A verification email was sent to ${created.email}.`,
         );
       } catch (err) {
         setErrorMessage(
@@ -489,9 +490,12 @@ function UserDetailModal({
     defaultValues: {
       role: initialRole,
       accountStatus: target.accountStatus,
+      ageVerified: target.ageVerified,
+      pharmacistLicenseId: target.pharmacistLicenseId ?? "",
+      pharmacistLicenseVerified: target.pharmacistLicenseVerified,
     },
     validators: {
-      onSubmit: userRoleStatusFormSchema,
+      onSubmit: userGovernanceFormSchema,
     },
     onSubmit: async ({ value }) => {
       if (isProtected) {
@@ -500,11 +504,17 @@ function UserDetailModal({
       }
       setErrorMessage(null);
       try {
-        const parsed = userRoleStatusFormSchema.parse(value);
+        const parsed = userGovernanceFormSchema.parse(value);
+        const normalizedLicense =
+          parsed.pharmacistLicenseId === "" ? null : parsed.pharmacistLicenseId;
+
         const payload: {
           userId: string;
           role?: (typeof ASSIGNABLE_ROLES)[number];
           accountStatus?: (typeof ACCOUNT_STATUSES)[number];
+          ageVerified?: boolean;
+          pharmacistLicenseId?: string | null;
+          pharmacistLicenseVerified?: boolean;
         } = { userId: target.id };
 
         if (parsed.role !== target.role) {
@@ -512,6 +522,16 @@ function UserDetailModal({
         }
         if (parsed.accountStatus !== target.accountStatus) {
           payload.accountStatus = parsed.accountStatus;
+        }
+        if (parsed.role === "pharmacist") {
+          if (normalizedLicense !== target.pharmacistLicenseId) {
+            payload.pharmacistLicenseId = normalizedLicense;
+          }
+          if (
+            parsed.pharmacistLicenseVerified !== target.pharmacistLicenseVerified
+          ) {
+            payload.pharmacistLicenseVerified = parsed.pharmacistLicenseVerified;
+          }
         }
 
         if (Object.keys(payload).length === 1) {
@@ -655,6 +675,58 @@ function UserDetailModal({
                 )}
               </form.Field>
             </div>
+
+            <form.Subscribe selector={(s) => s.values.role}>
+              {(selectedRole) =>
+                selectedRole === "pharmacist" ? (
+                  <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                    <form.Field name="pharmacistLicenseId">
+                      {(field) => {
+                        const err = extractFieldError(field.state.meta.errors);
+                        return (
+                          <div>
+                            <label
+                              htmlFor={`modal-rx-id-${target.id}`}
+                              className="block text-xs font-semibold text-slate-700"
+                            >
+                              Pharmacist License ID
+                            </label>
+                            <input
+                              id={`modal-rx-id-${target.id}`}
+                              type="text"
+                              value={field.state.value}
+                              onBlur={field.handleBlur}
+                              onChange={(e) => field.handleChange(e.target.value)}
+                              placeholder="PRC-0001234"
+                              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#028187] focus:outline-none"
+                            />
+                            {err ? (
+                              <p className="mt-1 text-xs text-rose-600">{err}</p>
+                            ) : null}
+                          </div>
+                        );
+                      }}
+                    </form.Field>
+
+                    <form.Field name="pharmacistLicenseVerified">
+                      {(field) => (
+                        <label className="flex items-center gap-2 text-xs font-medium text-slate-700">
+                          <input
+                            type="checkbox"
+                            checked={field.state.value}
+                            onChange={(e) =>
+                              field.handleChange(e.target.checked)
+                            }
+                            className="h-4 w-4 rounded border-slate-300 text-[#028187]"
+                          />
+                          Pharmacist License Verified
+                        </label>
+                      )}
+                    </form.Field>
+                  </div>
+                ) : null
+              }
+            </form.Subscribe>
 
             {errorMessage ? (
               <p className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">

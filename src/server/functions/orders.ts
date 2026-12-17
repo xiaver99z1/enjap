@@ -666,6 +666,39 @@ const orderIdInputSchema = z.object({
   orderId: z.string().uuid(),
 });
 
+async function getOrderFulfillmentRxState(
+  tx: DbTransaction,
+  orderId: string,
+  customerId: string,
+  now: Date,
+): Promise<{ requiresPrescription: boolean; prescriptionApproved: boolean }> {
+  const rows = await tx
+    .select({
+      requiresPrescription: medicineDetails.requiresPrescription,
+      rxUserId: prescriptions.userId,
+      rxStatus: prescriptions.status,
+      rxExpiresAt: prescriptions.expiresAt,
+    })
+    .from(orderItems)
+    .leftJoin(medicineDetails, eq(orderItems.productId, medicineDetails.productId))
+    .leftJoin(prescriptions, eq(orderItems.prescriptionId, prescriptions.id))
+    .where(eq(orderItems.orderId, orderId));
+
+  const rxRows = rows.filter((r) => r.requiresPrescription === true);
+  if (rxRows.length === 0) {
+    return { requiresPrescription: false, prescriptionApproved: true };
+  }
+
+  const allApproved = rxRows.every(
+    (r) =>
+      r.rxUserId === customerId &&
+      r.rxStatus === "approved" &&
+      (!r.rxExpiresAt || r.rxExpiresAt > now),
+  );
+
+  return { requiresPrescription: true, prescriptionApproved: allApproved };
+}
+
 export const getMyOrderByIdFn = createServerFn({ method: "GET" })
   .validator((input: unknown) => orderIdInputSchema.parse(input))
   .handler(async ({ data }): Promise<OrderHistoryEntry | null> => {
@@ -690,6 +723,8 @@ export const getMyOrderByIdFn = createServerFn({ method: "GET" })
       type: "order",
       id: order.id,
       ownerId: order.userId,
+      riderId: order.riderId ?? undefined,
+      status: order.status,
     });
 
     const hydrated = await hydrateOrderEntries([order]);
@@ -741,28 +776,58 @@ export const listDeliveryOrdersFn = createServerFn({ method: "GET" }).handler(
     const isAdminViewer =
       subject.role === "admin" || subject.role === "superadmin";
 
-    const relevantOrders = isAdminViewer
-      ? await db.select().from(orders).orderBy(desc(orders.createdAt))
-      : await db
-          .select()
-          .from(orders)
-          .where(
-            or(
-              and(eq(orders.status, "pending"), isNull(orders.riderId)),
-              eq(orders.riderId, subject.id),
-            ),
-          )
-          .orderBy(desc(orders.createdAt));
+    const [relevantOrders, activeRiders] = await Promise.all([
+      isAdminViewer
+        ? db.select().from(orders).orderBy(desc(orders.createdAt))
+        : db
+            .select()
+            .from(orders)
+            .where(
+              or(
+                and(eq(orders.status, "pending"), isNull(orders.riderId)),
+                eq(orders.riderId, subject.id),
+              ),
+            )
+            .orderBy(desc(orders.createdAt)),
+      isAdminViewer
+        ? db
+            .select({
+              id: user.id,
+              name: user.name,
+              email: user.email,
+              phoneNumber: user.phoneNumber,
+            })
+            .from(user)
+            .where(
+              and(
+                eq(user.role, "rider"),
+                eq(user.accountStatus, "active"),
+                eq(user.emailVerified, true),
+              ),
+            )
+            .orderBy(asc(user.name))
+        : Promise.resolve([]),
+    ]);
 
     const hydrated = await hydrateOrderEntries(relevantOrders);
 
+    // Mask customer contact PII on unclaimed pending orders until a rider claims the order.
+    const availableOrders = hydrated
+      .filter((o) => o.status === "pending" && !o.riderId)
+      .map((o) => ({
+        ...o,
+        customerEmail: "",
+        customerPhone: null,
+        contactPhone: null,
+        notes: null,
+      }));
+
     return {
-      availableOrders: hydrated.filter(
-        (o) => o.status === "pending" && !o.riderId,
-      ),
+      availableOrders,
       activeAndCompletedOrders: isAdminViewer
         ? hydrated.filter((o) => Boolean(o.riderId) || o.status !== "pending")
         : hydrated.filter((o) => o.riderId === subject.id),
+      activeRiders,
     };
   },
 );
@@ -788,17 +853,27 @@ export const takeOrderForDeliveryFn = createServerFn({ method: "POST" })
         throw new Error("Order not found.");
       }
 
+      const now = new Date();
+      const rxState = await getOrderFulfillmentRxState(
+        tx,
+        existing.id,
+        existing.userId,
+        now,
+      );
+
       assertAuthorized(subject, "fulfill", {
         type: "order",
         id: existing.id,
-        ownerId: existing.riderId ?? undefined,
+        riderId: existing.riderId ?? undefined,
+        status: existing.status,
+        requiresPrescription: rxState.requiresPrescription,
+        prescriptionApproved: rxState.prescriptionApproved,
       });
 
       if (existing.status !== "pending" || existing.riderId !== null) {
         throw new Error("This order has already been taken by another rider.");
       }
 
-      const now = new Date();
       const [claimed] = await tx
         .update(orders)
         .set({
@@ -856,10 +931,21 @@ export const advanceOrderDeliveryStatusFn = createServerFn({ method: "POST" })
         throw new Error("Order not found.");
       }
 
+      const now = new Date();
+      const rxState = await getOrderFulfillmentRxState(
+        tx,
+        existing.id,
+        existing.userId,
+        now,
+      );
+
       assertAuthorized(subject, "fulfill", {
         type: "order",
         id: existing.id,
-        ownerId: existing.riderId ?? undefined,
+        riderId: existing.riderId ?? undefined,
+        status: existing.status,
+        requiresPrescription: rxState.requiresPrescription,
+        prescriptionApproved: rxState.prescriptionApproved,
       });
 
       const expectedNext =
@@ -872,7 +958,6 @@ export const advanceOrderDeliveryStatusFn = createServerFn({ method: "POST" })
         );
       }
 
-      const now = new Date();
       const [updated] = await tx
         .update(orders)
         .set({
@@ -887,6 +972,112 @@ export const advanceOrderDeliveryStatusFn = createServerFn({ method: "POST" })
 
       if (!updated) {
         throw new Error("Order status changed concurrently. Refresh and try again.");
+      }
+
+      return updated;
+    });
+  });
+
+const reassignRiderSchema = z.object({
+  orderId: z.string().uuid(),
+  riderId: z.string().min(1).nullable(),
+});
+
+export const reassignOrderRiderFn = createServerFn({ method: "POST" })
+  .validator((input: unknown) => reassignRiderSchema.parse(input))
+  .handler(async ({ data }) => {
+    const headers = getRequestHeaders();
+    const subject = await getSessionSubject(headers);
+
+    if (!subject || (subject.role !== "admin" && subject.role !== "superadmin")) {
+      throw new AuthorizationError(
+        403,
+        "Only an admin or superadmin can reassign delivery riders.",
+      );
+    }
+
+    return withDbTransaction(async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(orders)
+        .where(eq(orders.id, data.orderId))
+        .for("update");
+
+      if (!existing) {
+        throw new Error("Order not found.");
+      }
+
+      if (
+        existing.status === "delivered" ||
+        existing.status === "fulfilled" ||
+        existing.status === "cancelled" ||
+        existing.status === "refunded"
+      ) {
+        throw new Error(
+          `Cannot reassign an order with status '${existing.status}'.`,
+        );
+      }
+
+      const now = new Date();
+      if (data.riderId !== null) {
+        const rxState = await getOrderFulfillmentRxState(
+          tx,
+          existing.id,
+          existing.userId,
+          now,
+        );
+        assertAuthorized(subject, "fulfill", {
+          type: "order",
+          id: existing.id,
+          riderId: data.riderId,
+          status: existing.status,
+          requiresPrescription: rxState.requiresPrescription,
+          prescriptionApproved: rxState.prescriptionApproved,
+        });
+
+        const [targetRider] = await tx
+          .select({
+            id: user.id,
+            role: user.role,
+            accountStatus: user.accountStatus,
+            emailVerified: user.emailVerified,
+          })
+          .from(user)
+          .where(eq(user.id, data.riderId))
+          .limit(1);
+
+        if (
+          !targetRider ||
+          targetRider.role !== "rider" ||
+          targetRider.accountStatus !== "active" ||
+          !targetRider.emailVerified
+        ) {
+          throw new Error(
+            "Selected rider must be an active, email-verified rider account.",
+          );
+        }
+      }
+
+      const nextStatus =
+        data.riderId === null
+          ? "pending"
+          : existing.status === "pending"
+            ? "going_to_store"
+            : existing.status;
+
+      const [updated] = await tx
+        .update(orders)
+        .set({
+          riderId: data.riderId,
+          riderAssignedAt: data.riderId ? now : null,
+          status: nextStatus,
+          updatedAt: now,
+        })
+        .where(eq(orders.id, data.orderId))
+        .returning();
+
+      if (!updated) {
+        throw new Error("Failed to reassign delivery rider.");
       }
 
       return updated;

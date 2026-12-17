@@ -8,6 +8,7 @@ import {
   type OrderHistoryEntry,
   advanceOrderDeliveryStatusFn,
   listDeliveryOrdersFn,
+  reassignOrderRiderFn,
   takeOrderForDeliveryFn,
 } from "@/server/functions/orders";
 import { getCurrentSubjectFn } from "@/server/functions/session";
@@ -58,6 +59,7 @@ const NEXT_STATUS_ACTION: Record<
 
 function RiderDeliveriesPage() {
   const { data } = Route.useLoaderData();
+  const { subject } = Route.useRouteContext();
   const router = useRouter();
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -65,6 +67,8 @@ function RiderDeliveriesPage() {
   const [selectedOrder, setSelectedOrder] = useState<OrderHistoryEntry | null>(
     null,
   );
+  const isAdminViewer =
+    subject.role === "admin" || subject.role === "superadmin";
 
   async function handleTakeOrder(orderId: string) {
     setErrorMessage(null);
@@ -360,6 +364,13 @@ function RiderDeliveriesPage() {
       {selectedOrder ? (
         <DeliveryOrderModal
           order={selectedOrder}
+          isAdminViewer={isAdminViewer}
+          activeRiders={data.activeRiders}
+          onReassigned={async (msg) => {
+            setSelectedOrder(null);
+            setSuccessMessage(msg);
+            await router.invalidate();
+          }}
           onClose={() => setSelectedOrder(null)}
         />
       ) : null}
@@ -369,11 +380,55 @@ function RiderDeliveriesPage() {
 
 function DeliveryOrderModal({
   order,
+  isAdminViewer,
+  activeRiders,
+  onReassigned,
   onClose,
 }: {
   order: OrderHistoryEntry;
+  isAdminViewer: boolean;
+  activeRiders: Array<{
+    id: string;
+    name: string;
+    email: string;
+    phoneNumber: string | null;
+  }>;
+  onReassigned: (msg: string) => Promise<void>;
   onClose: () => void;
 }) {
+  const [nextRiderId, setNextRiderId] = useState<string>(order.riderId ?? "");
+  const [reassigning, setReassigning] = useState(false);
+  const [reassignError, setReassignError] = useState<string | null>(null);
+
+  const canReassign =
+    isAdminViewer &&
+    order.status !== "delivered" &&
+    order.status !== "fulfilled" &&
+    order.status !== "cancelled" &&
+    order.status !== "refunded";
+
+  async function handleReassignRider() {
+    setReassignError(null);
+    setReassigning(true);
+    try {
+      const targetRiderId = nextRiderId.trim() === "" ? null : nextRiderId;
+      await reassignOrderRiderFn({
+        data: { orderId: order.id, riderId: targetRiderId },
+      });
+      await onReassigned(
+        targetRiderId
+          ? `Assigned rider to Order #${order.id.slice(0, 8).toUpperCase()}.`
+          : `Returned Order #${order.id.slice(0, 8).toUpperCase()} to unassigned queue.`,
+      );
+    } catch (err) {
+      setReassignError(
+        err instanceof Error ? err.message : "Failed to reassign rider.",
+      );
+    } finally {
+      setReassigning(false);
+    }
+  }
+
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
@@ -497,6 +552,45 @@ function DeliveryOrderModal({
             Close
           </button>
         </div>
+
+        {canReassign ? (
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <div>
+              <h3 className="text-xs font-bold text-slate-800">
+                Assign / Reassign Delivery Rider
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Hand off this delivery to another verified active rider or return it to the open queue.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={nextRiderId}
+                onChange={(e) => setNextRiderId(e.target.value)}
+                aria-label="Select delivery rider"
+                className="h-9 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-xs focus:border-[#028187] focus:outline-none"
+              >
+                <option value="">Unassigned (Open Queue)</option>
+                {activeRiders.map((rider) => (
+                  <option key={rider.id} value={rider.id}>
+                    {rider.name} {rider.phoneNumber ? `(${rider.phoneNumber})` : `(${rider.email})`}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={reassigning}
+                onClick={() => void handleReassignRider()}
+                className="h-9 rounded-lg bg-[#028187] px-3.5 text-xs font-semibold text-white hover:bg-[#02696e] disabled:opacity-50"
+              >
+                {reassigning ? "Saving..." : "Update Assignment"}
+              </button>
+            </div>
+            {reassignError ? (
+              <p className="text-xs text-rose-600">{reassignError}</p>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </div>
   );

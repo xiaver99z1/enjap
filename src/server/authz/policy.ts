@@ -46,6 +46,7 @@ export interface Resource {
   type: ResourceType;
   id?: string;
   ownerId?: string;
+  riderId?: string;
   currentRole?: Role;
   targetRole?: Role;
   category?: ProductCategory;
@@ -280,15 +281,27 @@ function evaluateOrderPolicy(
   environment: Environment,
 ): PolicyDecision {
   if (action === "read") {
+    if (resource.id === "delivery_queue") {
+      if (subject.role === "rider" || isAdminOrSuperadmin(subject.role)) {
+        return allow("Delivery queue readable by rider, admin, or superadmin.");
+      }
+      return deny("Delivery queue is restricted to riders, admins, and superadmins.");
+    }
+
+    const isAssignedRider =
+      subject.role === "rider" &&
+      Boolean(resource.riderId) &&
+      resource.riderId === subject.id;
+
     if (
       resource.ownerId === subject.id ||
-      subject.role === "rider" ||
+      isAssignedRider ||
       subject.role === "support" ||
       subject.role === "pharmacist" ||
       subject.role === "inventory_manager" ||
       isAdminOrSuperadmin(subject.role)
     ) {
-      return allow("Order readable by owner, assigned/queue rider, or authorized operations staff.");
+      return allow("Order readable by owner, assigned rider, or authorized operations staff.");
     }
     return deny("Not authorized to view this order.");
   }
@@ -304,11 +317,17 @@ function evaluateOrderPolicy(
   }
 
   if (action === "fulfill") {
-    const isAssignedOrClaimingRider =
+    const assigneeId = resource.riderId ?? resource.ownerId;
+    const isStartedOrderWithoutAssignee =
+      Boolean(resource.status) &&
+      resource.status !== "pending" &&
+      !assigneeId;
+    const isEligibleRider =
       subject.role === "rider" &&
-      (!resource.ownerId || resource.ownerId === subject.id);
+      !isStartedOrderWithoutAssignee &&
+      (!assigneeId || assigneeId === subject.id);
     if (
-      !isAssignedOrClaimingRider &&
+      !isEligibleRider &&
       subject.role !== "inventory_manager" &&
       !isAdminOrSuperadmin(subject.role)
     ) {

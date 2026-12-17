@@ -58,13 +58,27 @@ function AdminTransactionsPage() {
     });
   }, [searchQuery, statusFilter, transactions]);
 
-  const totalRevenueCents = useMemo(
-    () =>
-      filtered
-        .filter((o) => o.status !== "cancelled" && o.status !== "refunded")
-        .reduce((sum, o) => sum + o.totalCents, 0),
-    [filtered],
-  );
+  const { settledVolumeCents, nonCancelledOrderValueCents } = useMemo(() => {
+    let settled = 0;
+    let totalActive = 0;
+    for (const o of filtered) {
+      if (o.status === "cancelled" || o.status === "refunded") {
+        continue;
+      }
+      totalActive += o.totalCents;
+      if (
+        o.status === "paid" ||
+        o.status === "delivered" ||
+        o.status === "fulfilled"
+      ) {
+        settled += o.totalCents;
+      }
+    }
+    return {
+      settledVolumeCents: settled,
+      nonCancelledOrderValueCents: totalActive,
+    };
+  }, [filtered]);
 
   return (
     <div className="space-y-6">
@@ -78,13 +92,23 @@ function AdminTransactionsPage() {
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-right shadow-2xs">
-          <p className="text-[11px] font-medium text-slate-500">
-            Filtered Volume
-          </p>
-          <p className="text-base font-bold text-[#028187]">
-            {formatPesos(totalRevenueCents)}
-          </p>
+        <div className="flex flex-wrap gap-3">
+          <div className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-right shadow-2xs">
+            <p className="text-[11px] font-medium text-slate-500">
+              Non-Cancelled Order Value
+            </p>
+            <p className="text-base font-bold text-slate-800">
+              {formatPesos(nonCancelledOrderValueCents)}
+            </p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-right shadow-2xs">
+            <p className="text-[11px] font-medium text-slate-500">
+              Settled / Delivered Value
+            </p>
+            <p className="text-base font-bold text-[#028187]">
+              {formatPesos(settledVolumeCents)}
+            </p>
+          </div>
         </div>
       </div>
 

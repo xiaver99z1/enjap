@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { and, count, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
-import { getDb, orders, user } from "@/db";
+import { getDb, orders, user, withDbTransaction } from "@/db";
 import { getAuth } from "@/lib/auth";
 import {
   createStaffUserSchema,
@@ -32,7 +32,8 @@ export interface DirectoryUserRecord {
   pharmacistLicenseId: string | null;
   pharmacistLicenseVerified: boolean;
   orderCount: number;
-  totalSpentCents: number;
+  settledSpentCents: number;
+  totalOrderValueCents: number;
   deliveryCount: number;
   createdAt: Date;
 }
@@ -88,8 +89,9 @@ async function fetchDirectoryUsers(
     db
       .select({
         userId: orders.userId,
-        orderCount: count(orders.id),
-        totalSpentCents: sql<number>`COALESCE(SUM(${orders.totalCents}), 0)`,
+        orderCount: sql<number>`COALESCE(SUM(CASE WHEN ${orders.status} NOT IN ('cancelled', 'refunded') THEN 1 ELSE 0 END), 0)`,
+        totalOrderValueCents: sql<number>`COALESCE(SUM(CASE WHEN ${orders.status} NOT IN ('cancelled', 'refunded') THEN ${orders.totalCents} ELSE 0 END), 0)`,
+        settledSpentCents: sql<number>`COALESCE(SUM(CASE WHEN ${orders.status} IN ('paid', 'delivered', 'fulfilled') THEN ${orders.totalCents} ELSE 0 END), 0)`,
       })
       .from(orders)
       .where(inArray(orders.userId, userIds))
@@ -109,7 +111,8 @@ async function fetchDirectoryUsers(
       row.userId,
       {
         orderCount: Number(row.orderCount ?? 0),
-        totalSpentCents: Number(row.totalSpentCents ?? 0),
+        totalOrderValueCents: Number(row.totalOrderValueCents ?? 0),
+        settledSpentCents: Number(row.settledSpentCents ?? 0),
       },
     ]),
   );
@@ -126,7 +129,8 @@ async function fetchDirectoryUsers(
     return {
       ...r,
       orderCount: custStats?.orderCount ?? 0,
-      totalSpentCents: custStats?.totalSpentCents ?? 0,
+      settledSpentCents: custStats?.settledSpentCents ?? 0,
+      totalOrderValueCents: custStats?.totalOrderValueCents ?? 0,
       deliveryCount: riderMap.get(r.id) ?? 0,
     };
   });
@@ -192,10 +196,9 @@ export const createStaffUserFn = createServerFn({ method: "POST" })
         .update(user)
         .set({
           role: data.role,
-          emailVerified: true,
           accountStatus: "active",
           phoneNumber: data.phoneNumber,
-          phoneNumberVerified: Boolean(data.phoneNumber),
+          phoneNumberVerified: false,
           updatedAt: new Date(),
         })
         .where(eq(user.id, createdUserId))
@@ -294,26 +297,49 @@ export const updateUserGovernanceFn = createServerFn({ method: "POST" })
       whereConditions.push(isNotNull(user.pharmacistLicenseId));
     }
 
-    const [updated] = await db
-      .update(user)
-      .set(patch)
-      .where(and(...whereConditions))
-      .returning({
-        id: user.id,
-        email: user.email,
-        role: user.role,
-        accountStatus: user.accountStatus,
-        ageVerified: user.ageVerified,
-        pharmacistLicenseId: user.pharmacistLicenseId,
-        pharmacistLicenseVerified: user.pharmacistLicenseVerified,
-      });
+    const updated = await withDbTransaction(async (tx) => {
+      const [savedUser] = await tx
+        .update(user)
+        .set(patch)
+        .where(and(...whereConditions))
+        .returning({
+          id: user.id,
+          email: user.email,
+          role: user.role,
+          accountStatus: user.accountStatus,
+          ageVerified: user.ageVerified,
+          pharmacistLicenseId: user.pharmacistLicenseId,
+          pharmacistLicenseVerified: user.pharmacistLicenseVerified,
+        });
 
-    if (!updated) {
-      throw new AuthorizationError(
-        403,
-        "Target user could not be updated or is protected.",
-      );
-    }
+      if (!savedUser) {
+        throw new AuthorizationError(
+          403,
+          "Target user could not be updated or is protected.",
+        );
+      }
+
+      const riderLostAuthority =
+        target.role === "rider" &&
+        (savedUser.role !== "rider" || savedUser.accountStatus !== "active");
+
+      if (riderLostAuthority) {
+        // Release unclaimed-pickup orders (`going_to_store`) back to pending queue when rider is suspended or reassigned.
+        await tx
+          .update(orders)
+          .set({
+            riderId: null,
+            riderAssignedAt: null,
+            status: "pending",
+            updatedAt: new Date(),
+          })
+          .where(
+            and(eq(orders.riderId, target.id), eq(orders.status, "going_to_store")),
+          );
+      }
+
+      return savedUser;
+    });
 
     return updated;
   });

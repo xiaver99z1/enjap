@@ -783,6 +783,13 @@ describe("ABAC Policy Engine", () => {
           .allowed,
       ).toBe(false);
       expect(
+        evaluatePolicy(
+          makeSubject({ id: "inv-1", role: "inventory_manager" }),
+          "fulfill",
+          { type: "order", id: "delivery_queue" },
+        ).allowed,
+      ).toBe(false);
+      expect(
         evaluatePolicy(riderA, "read", {
           type: "order",
           id: "ord-other",

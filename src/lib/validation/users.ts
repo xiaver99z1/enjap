@@ -34,16 +34,19 @@ export const USER_GOVERNANCE_LIMITS = {
   LICENSE_ID_MAX: 120,
 } as const;
 
+const optionalMobileInputSchema = z
+  .string()
+  .trim()
+  .max(24, "Mobile number must be at most 24 characters.")
+  .refine(
+    (val) => val.length === 0 || phoneNumberSchema.safeParse(val).success,
+    "Enter a valid mobile number (e.g., 09171234567 or +639171234567).",
+  );
+
 export const createStaffFormSchema = z.object({
   name: fullNameSchema,
   email: emailSchema,
-  phoneNumber: z
-    .string()
-    .trim()
-    .refine(
-      (val) => val.length === 0 || phoneNumberSchema.safeParse(val).success,
-      "Enter a valid mobile number (e.g., 09171234567 or +639171234567).",
-    ),
+  phoneNumber: optionalMobileInputSchema,
   password: passwordSchema,
   role: z.enum(STAFF_CREATE_ROLES),
 });
@@ -55,10 +58,7 @@ export const createStaffUserSchema = z.object({
     .union([z.string(), z.null()])
     .optional()
     .transform((val) => (val ?? "").trim())
-    .refine(
-      (val) => val.length === 0 || phoneNumberSchema.safeParse(val).success,
-      "Enter a valid mobile number (e.g., 09171234567 or +639171234567).",
-    )
+    .pipe(optionalMobileInputSchema)
     .transform((val) =>
       val.length === 0 ? null : phoneNumberSchema.parse(val),
     ),

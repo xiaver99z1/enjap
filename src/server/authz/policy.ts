@@ -317,6 +317,13 @@ function evaluateOrderPolicy(
   }
 
   if (action === "fulfill") {
+    if (resource.id === "delivery_queue") {
+      if (subject.role === "rider" || isAdminOrSuperadmin(subject.role)) {
+        return allow("Delivery queue fulfillment permitted for riders, admins, and superadmins.");
+      }
+      return deny("Only riders, admins, or superadmins may claim or update deliveries.");
+    }
+
     const assigneeId = resource.riderId ?? resource.ownerId;
     const isStartedOrderWithoutAssignee =
       Boolean(resource.status) &&

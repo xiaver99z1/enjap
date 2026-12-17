@@ -172,10 +172,19 @@ function RiderDeliveriesPage() {
                   const uniqueStores = Array.from(
                     new Map(
                       order.items
-                        .filter((i) => i.storeName)
-                        .map((i) => [
-                          i.storeName,
-                          { name: i.storeName, mapsUrl: i.storeMapsUrl },
+                        .filter(
+                          (
+                            item,
+                          ): item is typeof item & { storeName: string } =>
+                            Boolean(item.storeName),
+                        )
+                        .map((item) => [
+                          `${item.storeName}::${item.storeAddress ?? ""}`,
+                          {
+                            key: `${item.storeName}::${item.storeAddress ?? ""}`,
+                            name: item.storeName,
+                            mapsUrl: item.storeMapsUrl,
+                          },
                         ]),
                     ).values(),
                   );
@@ -199,7 +208,7 @@ function RiderDeliveriesPage() {
                         ) : (
                           <div className="space-y-1">
                             {uniqueStores.map((st) => (
-                              <div key={st.name} className="flex items-center gap-2">
+                              <div key={st.key} className="flex items-center gap-2">
                                 <span className="font-semibold text-slate-800">
                                   {st.name}
                                 </span>
@@ -363,6 +372,7 @@ function RiderDeliveriesPage() {
 
       {selectedOrder ? (
         <DeliveryOrderModal
+          key={selectedOrder.id}
           order={selectedOrder}
           isAdminViewer={isAdminViewer}
           activeRiders={data.activeRiders}
@@ -444,6 +454,11 @@ function DeliveryOrderModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="delivery-detail-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !reassigning) {
+          onClose();
+        }
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
     >
       <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl space-y-5">

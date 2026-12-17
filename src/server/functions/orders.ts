@@ -838,6 +838,11 @@ export const takeOrderForDeliveryFn = createServerFn({ method: "POST" })
     const headers = getRequestHeaders();
     const subject = await getSessionSubject(headers);
 
+    assertAuthorized(subject, "fulfill", {
+      type: "order",
+      id: "delivery_queue",
+    });
+
     if (!subject) {
       throw new AuthorizationError(401, "Sign in required.");
     }
@@ -851,6 +856,13 @@ export const takeOrderForDeliveryFn = createServerFn({ method: "POST" })
 
       if (!existing) {
         throw new Error("Order not found.");
+      }
+
+      if (subject.role === "rider" && existing.userId === subject.id) {
+        throw new AuthorizationError(
+          403,
+          "Riders cannot claim their own customer orders.",
+        );
       }
 
       const now = new Date();
@@ -870,8 +882,12 @@ export const takeOrderForDeliveryFn = createServerFn({ method: "POST" })
         prescriptionApproved: rxState.prescriptionApproved,
       });
 
+      if (existing.riderId === subject.id) {
+        throw new Error("You have already claimed this order.");
+      }
+
       if (existing.status !== "pending" || existing.riderId !== null) {
-        throw new Error("This order has already been taken by another rider.");
+        throw new Error("This order is no longer available to claim.");
       }
 
       const [claimed] = await tx
@@ -915,6 +931,11 @@ export const advanceOrderDeliveryStatusFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const headers = getRequestHeaders();
     const subject = await getSessionSubject(headers);
+
+    assertAuthorized(subject, "fulfill", {
+      type: "order",
+      id: "delivery_queue",
+    });
 
     if (!subject) {
       throw new AuthorizationError(401, "Sign in required.");

@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   fullNameSchema,
   passwordSchema,
+  phoneNumberSchema,
   signInPasswordSchema,
 } from "@/lib/validation/auth";
 
@@ -92,6 +93,17 @@ export const profileUpdateSchema = z
   .superRefine(validateOptionalPasswordChange);
 
 export const deliveryInfoSchema = z.object({
+  phoneNumber: z
+    .union([z.string(), z.null()])
+    .optional()
+    .transform((val) => (val ?? "").trim())
+    .refine(
+      (val) => val.length === 0 || phoneNumberSchema.safeParse(val).success,
+      "Enter a valid mobile number (e.g., 09171234567 or +639171234567).",
+    )
+    .transform((val) =>
+      val.length === 0 ? null : phoneNumberSchema.parse(val),
+    ),
   deliveryAddress: z
     .string()
     .trim()

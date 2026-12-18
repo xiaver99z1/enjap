@@ -9,6 +9,10 @@ interface StorefrontHeaderProps {
     siteName: string;
     logoUrl: string;
   };
+  socialProviders: {
+    facebookEnabled: boolean;
+    googleEnabled: boolean;
+  };
 }
 
 function getInitial(name?: string | null, email?: string | null): string {
@@ -16,7 +20,10 @@ function getInitial(name?: string | null, email?: string | null): string {
   return source.charAt(0).toUpperCase();
 }
 
-export function StorefrontHeader({ branding }: StorefrontHeaderProps) {
+export function StorefrontHeader({
+  branding,
+  socialProviders,
+}: StorefrontHeaderProps) {
   const router = useRouter();
   const navigate = useNavigate();
   const pathname = useRouterState({
@@ -210,7 +217,7 @@ export function StorefrontHeader({ branding }: StorefrontHeaderProps) {
                       onClick={() => setMenuOpen(false)}
                       className="flex min-h-[40px] items-center px-4 py-2 text-xs text-slate-700 hover:bg-slate-50"
                     >
-                      Profile &amp; Orders
+                      Profile
                     </Link>
 
                     <Link
@@ -265,6 +272,7 @@ export function StorefrontHeader({ branding }: StorefrontHeaderProps) {
         open={authModalOpen}
         logoUrl={branding.logoUrl}
         siteName={branding.siteName}
+        socialProviders={socialProviders}
         onClose={() => setAuthModalOpen(false)}
         onAuthenticated={async () => {
           await Promise.all([refetch(), refreshCartCount(), router.invalidate()]);

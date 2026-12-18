@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, eq, isNotNull, ne } from "drizzle-orm";
 import { account, getDb, user } from "@/db";
 import { getAuth } from "@/lib/auth";
 import {
@@ -213,9 +213,28 @@ export const updateDeliveryInfoFn = createServerFn({ method: "POST" })
     }
 
     const db = getDb();
+    if (data.phoneNumber) {
+      const [conflict] = await db
+        .select({ id: user.id })
+        .from(user)
+        .where(
+          and(
+            eq(user.phoneNumber, data.phoneNumber),
+            ne(user.id, subject.id),
+          ),
+        )
+        .limit(1);
+      if (conflict) {
+        throw new Error(
+          "That mobile number is already registered to another account.",
+        );
+      }
+    }
+
     const [updated] = await db
       .update(user)
       .set({
+        phoneNumber: data.phoneNumber ?? null,
         deliveryAddress:
           data.deliveryAddress && data.deliveryAddress.length > 0
             ? data.deliveryAddress
@@ -230,6 +249,7 @@ export const updateDeliveryInfoFn = createServerFn({ method: "POST" })
       })
       .where(eq(user.id, subject.id))
       .returning({
+        phoneNumber: user.phoneNumber,
         deliveryAddress: user.deliveryAddress,
         deliveryNotes: user.deliveryNotes,
         latitude: user.latitude,

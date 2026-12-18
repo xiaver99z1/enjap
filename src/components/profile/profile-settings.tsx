@@ -1,5 +1,5 @@
 import { useForm } from "@tanstack/react-form";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from "react";
 import {
   OrderTrackingStepper,
@@ -13,7 +13,6 @@ import {
   extractFieldError,
   fullNameLiveSchema,
   fullNameSchema,
-  otpCodeSchema,
   passwordMaxSchema,
   passwordSchema,
   phoneNumberSchema,
@@ -27,6 +26,8 @@ import {
   updateMyProfileFn,
 } from "@/server/functions/profile";
 
+export type ProfileSection = "profile" | "address" | "orders";
+
 function formatKilobytes(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
@@ -39,13 +40,29 @@ function getInitial(name: string, email: string): string {
 export function ProfileSettings({
   profile,
   orders,
+  initialSection = "profile",
+  returnTo,
 }: {
   profile: UserProfileRecord;
   orders?: OrderHistoryEntry[];
+  initialSection?: ProfileSection;
+  returnTo?: "/cart";
 }) {
   const router = useRouter();
+  const navigate = useNavigate();
   const { refetch } = authClient.useSession();
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [activeSection, setActiveSection] =
+    useState<ProfileSection>(initialSection);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setActiveSection(initialSection);
+  }, [initialSection]);
+
+  const hasCustomerSidebar = orders !== undefined;
 
   const [savedBaseline, setSavedBaseline] = useState({
     name: profile.name,
@@ -167,22 +184,27 @@ export function ProfileSettings({
     form.setFieldValue("image", null);
   }
 
-  return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-          Profile &amp; Account
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Manage your photo, full name, password, mobile number, and delivery address.
-        </p>
-      </div>
+  function handleSelectSection(next: ProfileSection) {
+    setActiveSection(next);
+    setMobileMenuOpen(false);
+    if (hasCustomerSidebar) {
+      void navigate({
+        to: "/profile",
+        search: {
+          section: next,
+          returnTo: next === "address" ? returnTo : undefined,
+        },
+        replace: true,
+      });
+    }
+  }
 
-      <form
-        onSubmit={handleFormSubmit}
-        noValidate
-        className="space-y-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
-      >
+  const profileFormCard = (
+    <form
+      onSubmit={handleFormSubmit}
+      noValidate
+      className="space-y-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
+    >
         <form.Subscribe
           selector={(state) => ({
             name: state.values.name,
@@ -442,16 +464,222 @@ export function ProfileSettings({
             );
           }}
         </form.Subscribe>
-      </form>
+    </form>
+  );
 
-      <MobileAndAddressSection
-        profile={profile}
-        onUpdated={async () => {
-          await Promise.all([refetch(), router.invalidate()]);
-        }}
-      />
+  const addressFormCard = (
+    <MobileAndAddressSection
+      profile={profile}
+      returnTo={returnTo}
+      onUpdated={async () => {
+        await Promise.all([refetch(), router.invalidate()]);
+        if (returnTo === "/cart") {
+          await navigate({ to: "/cart" });
+        }
+      }}
+    />
+  );
 
-      {orders ? <TransactionHistorySection orders={orders} /> : null}
+  if (!hasCustomerSidebar) {
+    return (
+      <div className="space-y-8">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            Profile &amp; Account
+          </h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Manage your photo, full name, and password.
+          </p>
+        </div>
+
+        {profileFormCard}
+
+        {confirmModalOpen ? (
+          <ConfirmPasswordModal
+            pendingChanges={[
+              ...(form.getFieldValue("name").trim() !== savedBaseline.name
+                ? ["Full name"]
+                : []),
+              ...(form.getFieldValue("image") !== savedBaseline.image
+                ? ["Profile photo"]
+                : []),
+              ...(form.getFieldValue("newPassword").length > 0 ? ["Password"] : []),
+            ]}
+            onClose={() => setConfirmModalOpen(false)}
+            onConfirm={async (currentPassword) => {
+              const draft = profileDraftSchema.parse(form.state.values);
+              const payload = profileUpdateSchema.parse({
+                ...draft,
+                currentPassword,
+              });
+              const updated = await updateMyProfileFn({ data: payload });
+              setSavedBaseline({
+                name: updated.name,
+                image: updated.image,
+                hasPassword: updated.hasPassword,
+              });
+              form.setFieldValue("name", updated.name);
+              form.setFieldValue("image", updated.image);
+              form.setFieldValue("newPassword", "");
+              form.setFieldValue("confirmNewPassword", "");
+              setAvatarMeta(null);
+              setConfirmModalOpen(false);
+              setSuccessMessage("Profile updated successfully.");
+              await Promise.all([refetch(), router.invalidate()]);
+            }}
+          />
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            aria-label="Toggle profile navigation"
+            onClick={() => {
+              if (window.innerWidth < 768) {
+                setMobileMenuOpen((prev) => !prev);
+              } else {
+                setSidebarOpen((prev) => !prev);
+              }
+            }}
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 shadow-2xs hover:bg-slate-50"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              className="h-5 w-5"
+            >
+              <path strokeLinecap="round" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
+
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+              Profile &amp; Account
+            </h1>
+            <p className="text-xs text-slate-600">
+              Manage your profile, delivery address, mobile number, and orders.
+            </p>
+          </div>
+        </div>
+
+        {returnTo === "/cart" ? (
+          <Link
+            to="/cart"
+            className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            ← Back to Cart
+          </Link>
+        ) : null}
+      </div>
+
+      {mobileMenuOpen ? (
+        <div
+          aria-hidden="true"
+          onClick={() => setMobileMenuOpen(false)}
+          className="fixed inset-0 z-30 bg-slate-900/40 md:hidden"
+        />
+      ) : null}
+
+      <div className="flex flex-col gap-6 md:flex-row md:items-start">
+        <aside
+          aria-label="Profile navigation"
+          className={`fixed inset-y-0 left-0 z-40 w-64 shrink-0 overflow-y-auto bg-[#028187] p-4 text-white transition-transform duration-200 md:static md:rounded-2xl md:shadow-sm ${
+            mobileMenuOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
+          } ${sidebarOpen ? "md:block md:w-60" : "md:hidden"}`}
+        >
+          <div className="mb-3 flex items-center justify-between border-b border-white/20 pb-3 md:hidden">
+            <span className="text-sm font-bold">Account Menu</span>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              className="rounded-md p-1 text-white/80 hover:bg-white/10"
+              aria-label="Close profile menu"
+            >
+              ✕
+            </button>
+          </div>
+
+          <nav className="space-y-1">
+            <button
+              type="button"
+              onClick={() => handleSelectSection("profile")}
+              className={`flex min-h-[42px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors ${
+                activeSection === "profile"
+                  ? "bg-white text-[#028187] shadow-xs"
+                  : "text-teal-50 hover:bg-white/10 hover:text-white"
+              }`}
+            >
+              <span>Profile Details</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSelectSection("address")}
+              className={`flex min-h-[42px] w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors ${
+                activeSection === "address"
+                  ? "bg-white text-[#028187] shadow-xs"
+                  : "text-teal-50 hover:bg-white/10 hover:text-white"
+              }`}
+            >
+              <span>Delivery Address &amp; Mobile</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSelectSection("orders")}
+              className={`flex min-h-[42px] w-full items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors ${
+                activeSection === "orders"
+                  ? "bg-white text-[#028187] shadow-xs"
+                  : "text-teal-50 hover:bg-white/10 hover:text-white"
+              }`}
+            >
+              <span>Transaction History</span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  activeSection === "orders"
+                    ? "bg-[#028187] text-white"
+                    : "bg-white/20 text-white"
+                }`}
+              >
+                {orders.length}
+              </span>
+            </button>
+
+            <div className="my-2 border-t border-white/20 pt-2 space-y-1">
+              <Link
+                to="/cart"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex min-h-[38px] w-full items-center rounded-lg px-3 py-2 text-xs font-medium text-teal-50 hover:bg-white/10 hover:text-white"
+              >
+                My Cart
+              </Link>
+              <Link
+                to="/"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex min-h-[38px] w-full items-center rounded-lg px-3 py-2 text-xs font-medium text-teal-50 hover:bg-white/10 hover:text-white"
+              >
+                Browse Stores
+              </Link>
+            </div>
+          </nav>
+        </aside>
+
+        <div className="min-w-0 flex-1 space-y-6">
+          {activeSection === "profile" ? profileFormCard : null}
+          {activeSection === "address" ? addressFormCard : null}
+          {activeSection === "orders" ? (
+            <TransactionHistorySection orders={orders} />
+          ) : null}
+        </div>
+      </div>
 
       {confirmModalOpen ? (
         <ConfirmPasswordModal
@@ -494,19 +722,14 @@ export function ProfileSettings({
 
 function MobileAndAddressSection({
   profile,
+  returnTo,
   onUpdated,
 }: {
   profile: UserProfileRecord;
+  returnTo?: "/cart";
   onUpdated: () => Promise<void>;
 }) {
   const [phoneInput, setPhoneInput] = useState(profile.phoneNumber ?? "");
-  const [otpInput, setOtpInput] = useState("");
-  const [otpSentTo, setOtpSentTo] = useState<string | null>(null);
-  const [sendingOtp, setSendingOtp] = useState(false);
-  const [verifyingOtp, setVerifyingOtp] = useState(false);
-  const [phoneMsg, setPhoneMsg] = useState<string | null>(null);
-  const [phoneError, setPhoneError] = useState<string | null>(null);
-
   const [deliveryAddress, setDeliveryAddress] = useState(
     profile.deliveryAddress ?? "",
   );
@@ -523,95 +746,6 @@ function MobileAndAddressSection({
   const [savingDelivery, setSavingDelivery] = useState(false);
   const [deliveryMsg, setDeliveryMsg] = useState<string | null>(null);
   const [deliveryError, setDeliveryError] = useState<string | null>(null);
-
-  async function handleSendOtp() {
-    setPhoneError(null);
-    setPhoneMsg(null);
-    const parsed = phoneNumberSchema.safeParse(phoneInput);
-    if (!parsed.success) {
-      setPhoneError(parsed.error.issues[0]?.message ?? "Enter a valid mobile number.");
-      return;
-    }
-
-    if (
-      profile.phoneNumberVerified &&
-      profile.phoneNumber === parsed.data
-    ) {
-      setPhoneMsg("This mobile number is already verified on your account.");
-      return;
-    }
-
-    setSendingOtp(true);
-    try {
-      const res = await authClient.phoneNumber.sendOtp({
-        phoneNumber: parsed.data,
-      });
-      if (res.error) {
-        setPhoneError(res.error.message ?? "Failed to send OTP.");
-        return;
-      }
-      setOtpSentTo(parsed.data);
-      setPhoneMsg(`OTP sent to ${parsed.data}. Enter the 6-digit code to verify.`);
-    } catch (err) {
-      setPhoneError(err instanceof Error ? err.message : "Failed to send OTP.");
-    } finally {
-      setSendingOtp(false);
-    }
-  }
-
-  async function handleVerifyPhoneOtp(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setPhoneError(null);
-    setPhoneMsg(null);
-    if (!otpSentTo) {
-      setPhoneError("Send an OTP code first.");
-      return;
-    }
-    const parsedOtp = otpCodeSchema.safeParse(otpInput);
-    if (!parsedOtp.success) {
-      setPhoneError(parsedOtp.error.issues[0]?.message ?? "Enter the 6-digit OTP.");
-      return;
-    }
-
-    setVerifyingOtp(true);
-    try {
-      const res = await authClient.phoneNumber.verify({
-        phoneNumber: otpSentTo,
-        code: parsedOtp.data,
-        updatePhoneNumber: true,
-        disableSession: true,
-      });
-      if (res.error) {
-        const rawMsg = res.error.message ?? "Invalid OTP code.";
-        if (
-          rawMsg.toLowerCase().includes("already") ||
-          rawMsg.toLowerCase().includes("unique") ||
-          rawMsg.toLowerCase().includes("duplicate")
-        ) {
-          setPhoneError("That mobile number is already registered to another account.");
-        } else {
-          setPhoneError(rawMsg);
-        }
-        return;
-      }
-      setOtpSentTo(null);
-      setOtpInput("");
-      setPhoneInput(otpSentTo);
-      setPhoneMsg("Mobile number registered and verified.");
-      await onUpdated();
-    } catch (err) {
-      const rawMsg =
-        err instanceof Error ? err.message : "Failed to verify mobile OTP.";
-      setPhoneError(
-        rawMsg.toLowerCase().includes("unique") ||
-          rawMsg.toLowerCase().includes("duplicate")
-          ? "That mobile number is already registered to another account."
-          : rawMsg,
-      );
-    } finally {
-      setVerifyingOtp(false);
-    }
-  }
 
   function handlePinLocation() {
     setDeliveryError(null);
@@ -646,6 +780,24 @@ function MobileAndAddressSection({
     setSavingDelivery(true);
 
     try {
+      const trimmedPhone = phoneInput.trim();
+      let normalizedPhone: string | null = null;
+      if (trimmedPhone.length > 0) {
+        const parsedPhone = phoneNumberSchema.safeParse(trimmedPhone);
+        if (!parsedPhone.success) {
+          throw new Error(
+            parsedPhone.error.issues[0]?.message ??
+              "Enter a valid mobile number (e.g., 09171234567).",
+          );
+        }
+        normalizedPhone = parsedPhone.data;
+      }
+
+      const trimmedAddress = deliveryAddress.trim();
+      if (trimmedAddress.length > 0 && trimmedAddress.length < 5) {
+        throw new Error("Delivery address must be at least 5 characters.");
+      }
+
       const lat = latText.trim().length > 0 ? Number(latText) : null;
       const lng = lngText.trim().length > 0 ? Number(lngText) : null;
       if (lat !== null && (!Number.isFinite(lat) || lat < -90 || lat > 90)) {
@@ -660,13 +812,17 @@ function MobileAndAddressSection({
 
       await updateDeliveryInfoFn({
         data: {
-          deliveryAddress: deliveryAddress.trim() || null,
+          phoneNumber: normalizedPhone,
+          deliveryAddress: trimmedAddress || null,
           deliveryNotes: deliveryNotes.trim() || null,
           latitude: lat,
           longitude: lng,
         },
       });
-      setDeliveryMsg("Delivery address and location saved.");
+      if (normalizedPhone) {
+        setPhoneInput(normalizedPhone);
+      }
+      setDeliveryMsg("Mobile number and delivery address saved.");
       await onUpdated();
     } catch (err) {
       setDeliveryError(
@@ -678,143 +834,113 @@ function MobileAndAddressSection({
   }
 
   return (
-    <div className="grid gap-6 md:grid-cols-2">
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900">Mobile Number</h2>
-            <p className="text-xs text-slate-500">
-              Used for SMS OTP login and rider contact.
-            </p>
-          </div>
-          {profile.phoneNumberVerified ? (
-            <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
-              Verified
-            </span>
-          ) : null}
+    <form
+      onSubmit={(e) => void handleSaveDelivery(e)}
+      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-5 sm:p-6"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+        <div>
+          <h2 className="text-base font-bold text-slate-900">
+            Delivery Address &amp; Mobile
+          </h2>
+          <p className="text-xs text-slate-500">
+            Used for checkout, rider delivery contact, and sorting nearby stores.
+          </p>
         </div>
-
-        <div className="space-y-3">
-          <input
-            type="tel"
-            value={phoneInput}
-            onChange={(e) => setPhoneInput(e.target.value)}
-            placeholder="09171234567 or +639171234567"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#028187] focus:outline-none"
-          />
-          <button
-            type="button"
-            disabled={sendingOtp}
-            onClick={() => void handleSendOtp()}
-            className="rounded-lg border border-[#028187] bg-teal-50 px-3.5 py-2 text-xs font-semibold text-[#028187] hover:bg-teal-100 disabled:opacity-50"
-          >
-            {sendingOtp ? "Sending OTP..." : otpSentTo ? "Resend OTP" : "Send Verification OTP"}
-          </button>
-        </div>
-
-        {otpSentTo ? (
-          <form onSubmit={(e) => void handleVerifyPhoneOtp(e)} className="flex gap-2">
-            <input
-              type="text"
-              inputMode="numeric"
-              value={otpInput}
-              onChange={(e) => setOtpInput(e.target.value)}
-              placeholder="6-digit OTP"
-              className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold tracking-widest focus:border-[#028187] focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={verifyingOtp}
-              className="rounded-lg bg-[#028187] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#02696e] disabled:opacity-50"
-            >
-              {verifyingOtp ? "Verifying..." : "Verify"}
-            </button>
-          </form>
-        ) : null}
-
-        {phoneMsg ? (
-          <p className="rounded-lg bg-emerald-50 p-2.5 text-xs text-emerald-800">{phoneMsg}</p>
-        ) : null}
-        {phoneError ? (
-          <p className="rounded-lg bg-rose-50 p-2.5 text-xs text-rose-700">{phoneError}</p>
-        ) : null}
+        <button
+          type="button"
+          disabled={locating}
+          onClick={handlePinLocation}
+          className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#028187] hover:bg-teal-50 disabled:opacity-50"
+        >
+          {locating ? "Pinning..." : "Use My Location"}
+        </button>
       </div>
 
-      <form
-        onSubmit={(e) => void handleSaveDelivery(e)}
-        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900">
-              Delivery Address &amp; Info
-            </h2>
-            <p className="text-xs text-slate-500">
-              Saved for faster checkout and sorting nearby stores.
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={locating}
-            onClick={handlePinLocation}
-            className="text-[11px] font-semibold text-[#028187] hover:underline disabled:opacity-50"
-          >
-            {locating ? "Pinning..." : "Use My Location"}
-          </button>
-        </div>
+      <div>
+        <label
+          htmlFor="delivery-phone-input"
+          className="block text-xs font-semibold text-slate-700"
+        >
+          Contact Mobile Number
+        </label>
+        <input
+          id="delivery-phone-input"
+          type="tel"
+          value={phoneInput}
+          onChange={(e) => setPhoneInput(e.target.value)}
+          placeholder="09171234567 or +639171234567"
+          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#028187] focus:outline-none"
+        />
+      </div>
 
-        <div>
-          <label
-            htmlFor="delivery-address-input"
-            className="block text-xs font-semibold text-slate-700"
-          >
-            Street Address
-          </label>
-          <textarea
-            id="delivery-address-input"
-            rows={2}
-            value={deliveryAddress}
-            onChange={(e) => setDeliveryAddress(e.target.value)}
-            placeholder="House #, Street, Barangay, City"
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-[#028187] focus:outline-none"
-          />
-        </div>
+      <div>
+        <label
+          htmlFor="delivery-address-input"
+          className="block text-xs font-semibold text-slate-700"
+        >
+          Street Address
+        </label>
+        <textarea
+          id="delivery-address-input"
+          rows={3}
+          value={deliveryAddress}
+          onChange={(e) => setDeliveryAddress(e.target.value)}
+          placeholder="House #, Street, Barangay, City"
+          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#028187] focus:outline-none"
+        />
+      </div>
 
-        <div>
-          <label
-            htmlFor="delivery-notes-input"
-            className="block text-xs font-semibold text-slate-700"
-          >
-            Additional Delivery Info (optional)
-          </label>
-          <input
-            id="delivery-notes-input"
-            type="text"
-            value={deliveryNotes}
-            onChange={(e) => setDeliveryNotes(e.target.value)}
-            placeholder="Near landmark, gate code, call upon arrival"
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-[#028187] focus:outline-none"
-          />
-        </div>
+      <div>
+        <label
+          htmlFor="delivery-notes-input"
+          className="block text-xs font-semibold text-slate-700"
+        >
+          Additional Delivery Info (optional)
+        </label>
+        <input
+          id="delivery-notes-input"
+          type="text"
+          value={deliveryNotes}
+          onChange={(e) => setDeliveryNotes(e.target.value)}
+          placeholder="Near landmark, gate code, call upon arrival"
+          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#028187] focus:outline-none"
+        />
+      </div>
 
-        {deliveryMsg ? (
-          <p className="rounded-lg bg-emerald-50 p-2.5 text-xs text-emerald-800">{deliveryMsg}</p>
+      {deliveryMsg ? (
+        <p className="rounded-lg bg-emerald-50 p-3 text-xs text-emerald-800">
+          {deliveryMsg}
+        </p>
+      ) : null}
+      {deliveryError ? (
+        <p className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">
+          {deliveryError}
+        </p>
+      ) : null}
+
+      <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-4">
+        {returnTo === "/cart" ? (
+          <Link
+            to="/cart"
+            className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Back to Cart
+          </Link>
         ) : null}
-        {deliveryError ? (
-          <p className="rounded-lg bg-rose-50 p-2.5 text-xs text-rose-700">{deliveryError}</p>
-        ) : null}
-
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            disabled={savingDelivery}
-            className="rounded-lg bg-[#028187] px-4 py-2 text-xs font-semibold text-white hover:bg-[#02696e] disabled:opacity-50"
-          >
-            {savingDelivery ? "Saving..." : "Save Address"}
-          </button>
-        </div>
-      </form>
-    </div>
+        <button
+          type="submit"
+          disabled={savingDelivery}
+          className="rounded-lg bg-[#028187] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#02696e] disabled:opacity-50"
+        >
+          {savingDelivery
+            ? "Saving..."
+            : returnTo === "/cart"
+              ? "Save & Back to Cart"
+              : "Save Address & Mobile"}
+        </button>
+      </div>
+    </form>
   );
 }
 

@@ -64,6 +64,13 @@
       "when": 1797411086109,
       "tag": "0008_uneven_aaron_stack",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797480183089,
+      "tag": "0009_last_warstar",
+      "breakpoints": true
     }
   ]
 }

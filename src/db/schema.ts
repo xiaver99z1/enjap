@@ -338,6 +338,23 @@ export const siteSettings = pgTable("site_settings", {
     .notNull(),
 });
 
+export const captchaChallenges = pgTable("captcha_challenges", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  answerHash: text("answer_hash").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const loginAttempts = pgTable("login_attempts", {
+  email: text("email").primaryKey(),
+  failedCount: integer("failed_count").default(0).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull(),
+});
+
 export type UserRecord = typeof user.$inferSelect;
 export type StoreRecord = typeof stores.$inferSelect;
 export type ProductRecord = typeof products.$inferSelect;

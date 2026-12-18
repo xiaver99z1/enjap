@@ -1,6 +1,10 @@
 import { useForm } from "@tanstack/react-form";
-import { useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { type ChangeEvent, type FormEvent, useEffect, useRef, useState } from "react";
+import {
+  OrderTrackingStepper,
+  getOrderStatusMeta,
+} from "@/components/orders/order-tracking-stepper";
 import { PasswordInput } from "@/components/ui/password-input";
 import { PasswordRequirements } from "@/components/ui/password-requirements";
 import { authClient } from "@/lib/auth-client";
@@ -815,6 +819,11 @@ function MobileAndAddressSection({
 }
 
 function TransactionHistorySection({ orders }: { orders: OrderHistoryEntry[] }) {
+  const router = useRouter();
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const selectedOrder =
+    orders.find((o) => o.id === selectedOrderId) ?? null;
+
   return (
     <section className="space-y-4">
       <div>
@@ -822,7 +831,7 @@ function TransactionHistorySection({ orders }: { orders: OrderHistoryEntry[] }) 
           Transaction History ({orders.length})
         </h2>
         <p className="text-xs text-slate-500">
-          All past orders placed on your account.
+          Track live delivery progress and review order receipts.
         </p>
       </div>
 
@@ -831,79 +840,227 @@ function TransactionHistorySection({ orders }: { orders: OrderHistoryEntry[] }) 
           You have not placed any orders yet.
         </div>
       ) : (
-        <div className="space-y-4">
-          {orders.map((order) => (
-            <div
-              key={order.id}
-              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 text-xs">
-                <div>
-                  <span className="font-bold text-slate-900">
-                    Order #{order.id.slice(0, 8).toUpperCase()}
-                  </span>
-                  <span className="ml-2 text-slate-500">
-                    {new Date(order.createdAt).toLocaleString()}
-                  </span>
-                </div>
-                <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-semibold capitalize text-[#028187]">
-                  {order.status}
-                </span>
-              </div>
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+              <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Order</th>
+                  <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3">Items</th>
+                  <th className="px-4 py-3">Rider</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Total</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {orders.map((order) => {
+                  const statusMeta = getOrderStatusMeta(order.status);
+                  const totalQty = order.items.reduce(
+                    (sum, i) => sum + i.quantity,
+                    0,
+                  );
 
-              <ul className="divide-y divide-slate-100 text-xs">
-                {order.items.map((item) => (
-                  <li
-                    key={item.id}
-                    className="flex items-center justify-between gap-3 py-2"
-                  >
-                    <div className="flex items-center gap-3">
-                      {item.imageUrl ? (
-                        <img
-                          src={item.imageUrl}
-                          alt={item.productName}
-                          className="h-10 w-10 rounded-lg object-cover ring-1 ring-slate-200"
-                        />
-                      ) : null}
-                      <div>
-                        <p className="font-semibold text-slate-900">
-                          {item.productName}
-                        </p>
-                        <p className="text-[11px] text-slate-500">
-                          Qty {item.quantity} × ₱
-                          {(item.unitPriceCents / 100).toFixed(2)}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="font-semibold text-slate-900">
-                      ₱{((item.unitPriceCents * item.quantity) / 100).toFixed(2)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-
-              <div className="flex flex-col justify-between gap-2 border-t border-slate-100 pt-3 text-xs sm:flex-row sm:items-end">
-                <div className="text-slate-500">
-                  {order.deliveryAddress ? (
-                    <p>Delivered to: {order.deliveryAddress}</p>
-                  ) : null}
-                  {order.contactPhone ? <p>Phone: {order.contactPhone}</p> : null}
-                </div>
-                <div className="space-y-0.5 text-right">
-                  <p className="text-slate-500">
-                    Subtotal: ₱{(order.subtotalCents / 100).toFixed(2)} · System Fee: ₱
-                    {(order.systemFeeCents / 100).toFixed(2)}
-                  </p>
-                  <p className="text-sm font-bold text-slate-900">
-                    Total: ₱{(order.totalCents / 100).toFixed(2)}
-                  </p>
-                </div>
-              </div>
-            </div>
-          ))}
+                  return (
+                    <tr key={order.id} className="hover:bg-slate-50/60">
+                      <td className="px-4 py-3 font-bold text-slate-900">
+                        #{order.id.slice(0, 8).toUpperCase()}
+                      </td>
+                      <td className="px-4 py-3 text-slate-600">
+                        {new Date(order.createdAt).toLocaleDateString()}
+                      </td>
+                      <td className="px-4 py-3 text-slate-600">
+                        {totalQty} {totalQty === 1 ? "item" : "items"}
+                      </td>
+                      <td className="px-4 py-3 text-slate-600">
+                        {order.riderName ?? "—"}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${statusMeta.badgeClass}`}
+                        >
+                          {statusMeta.label}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 font-bold text-slate-900">
+                        ₱{(order.totalCents / 100).toFixed(2)}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedOrderId(order.id)}
+                          className="rounded-lg border border-slate-200 px-3 py-1.5 text-[11px] font-semibold text-[#028187] hover:bg-teal-50"
+                        >
+                          Track / Details
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
+
+      {selectedOrder ? (
+        <CustomerOrderModal
+          order={selectedOrder}
+          onRefresh={() => void router.invalidate()}
+          onClose={() => setSelectedOrderId(null)}
+        />
+      ) : null}
     </section>
+  );
+}
+
+function CustomerOrderModal({
+  order,
+  onRefresh,
+  onClose,
+}: {
+  order: OrderHistoryEntry;
+  onRefresh: () => void;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
+  const statusMeta = getOrderStatusMeta(order.status);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="customer-order-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
+    >
+      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl space-y-5">
+        <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3
+                id="customer-order-modal-title"
+                className="text-lg font-bold text-slate-900"
+              >
+                Order #{order.id.slice(0, 8).toUpperCase()}
+              </h3>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${statusMeta.badgeClass}`}
+              >
+                {statusMeta.label}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500">
+              {new Date(order.createdAt).toLocaleString()}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onRefresh}
+              className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Refresh
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close modal"
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+
+        <OrderTrackingStepper
+          status={order.status}
+          riderName={order.riderName}
+          riderPhone={order.riderPhone}
+        />
+
+        <div className="space-y-2 border-t border-slate-100 pt-4">
+          <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500">
+            Items
+          </h4>
+          <ul className="divide-y divide-slate-100 text-xs">
+            {order.items.map((item) => (
+              <li
+                key={item.id}
+                className="flex items-center justify-between gap-3 py-2"
+              >
+                <div className="flex items-center gap-3">
+                  {item.imageUrl ? (
+                    <img
+                      src={item.imageUrl}
+                      alt={item.productName}
+                      className="h-10 w-10 rounded-lg object-cover ring-1 ring-slate-200"
+                    />
+                  ) : null}
+                  <div>
+                    <p className="font-semibold text-slate-900">
+                      {item.productName}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Qty {item.quantity} × ₱
+                      {(item.unitPriceCents / 100).toFixed(2)}
+                      {item.storeName ? ` · ${item.storeName}` : ""}
+                    </p>
+                  </div>
+                </div>
+                <span className="font-semibold text-slate-900">
+                  ₱{((item.unitPriceCents * item.quantity) / 100).toFixed(2)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="flex flex-col justify-between gap-2 border-t border-slate-100 pt-3 text-xs sm:flex-row sm:items-end">
+          <div className="text-slate-500">
+            {order.deliveryAddress ? (
+              <p>Delivered to: {order.deliveryAddress}</p>
+            ) : null}
+            {order.contactPhone ? <p>Phone: {order.contactPhone}</p> : null}
+          </div>
+          <div className="space-y-0.5 text-right">
+            <p className="text-slate-500">
+              Subtotal: ₱{(order.subtotalCents / 100).toFixed(2)} · System Fee: ₱
+              {(order.systemFeeCents / 100).toFixed(2)}
+            </p>
+            <p className="text-sm font-bold text-slate-900">
+              Total: ₱{(order.totalCents / 100).toFixed(2)}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap justify-between gap-2 border-t border-slate-100 pt-3">
+          <Link
+            to="/orders/$orderId"
+            params={{ orderId: order.id }}
+            className="rounded-lg bg-[#028187] px-4 py-2 text-xs font-semibold text-white hover:bg-[#02696e]"
+          >
+            Open Live Tracking Page →
+          </Link>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

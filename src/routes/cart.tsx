@@ -126,8 +126,15 @@ function CartCheckoutPage({
         </p>
         <div className="flex flex-wrap justify-center gap-3 pt-2">
           <Link
-            to="/profile"
+            to="/orders/$orderId"
+            params={{ orderId: completedOrderId }}
             className="rounded-lg bg-[#028187] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#02696e]"
+          >
+            Track Order Status
+          </Link>
+          <Link
+            to="/profile"
+            className="rounded-lg border border-slate-300 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
             View Transaction History
           </Link>

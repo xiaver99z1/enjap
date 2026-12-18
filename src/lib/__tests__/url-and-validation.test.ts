@@ -31,7 +31,10 @@ import {
   storeUpdateSchema,
 } from "../validation/stores";
 import { deliveryInfoSchema } from "../validation/profile";
-import { userGovernanceFormSchema } from "../validation/users";
+import {
+  createStaffUserSchema,
+  userGovernanceFormSchema,
+} from "../validation/users";
 import {
   AVATAR_LIMITS,
   isSafeAvatarImage,
@@ -316,5 +319,29 @@ describe("Auth & Setup Field Validation Schemas", () => {
     const distKm = haversineDistanceKm(14.5995, 120.9842, 14.676, 121.0437);
     expect(distKm).toBeGreaterThan(8);
     expect(distKm).toBeLessThan(15);
+  });
+
+  it("allows blank/null optional mobile numbers across client and server passes in createStaffUserSchema", () => {
+    const clientParsed = createStaffUserSchema.parse({
+      name: "Juan Rider",
+      email: "rider@enjap.ph",
+      phoneNumber: "",
+      password: "Password123!",
+      role: "rider",
+    });
+    expect(clientParsed.phoneNumber).toBeNull();
+
+    // Server second-pass validation receives `null` from client submit
+    const serverParsed = createStaffUserSchema.parse(clientParsed);
+    expect(serverParsed.phoneNumber).toBeNull();
+
+    const withMobile = createStaffUserSchema.parse({
+      name: "Maria Rider",
+      email: "maria@enjap.ph",
+      phoneNumber: "09171234567",
+      password: "Password123!",
+      role: "rider",
+    });
+    expect(withMobile.phoneNumber).toBe("+639171234567");
   });
 });

@@ -91,7 +91,10 @@ function AdminLoginPage() {
         }
 
         await refetch();
-        await navigate({ to: "/admin", replace: true });
+        await navigate({
+          to: subject.role === "rider" ? "/admin/deliveries" : "/admin",
+          replace: true,
+        });
         await router.invalidate();
       } catch (err) {
         setErrorMessage(

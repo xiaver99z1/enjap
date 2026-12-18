@@ -1,5 +1,6 @@
 export type Role =
   | "customer"
+  | "rider"
   | "pharmacist"
   | "inventory_manager"
   | "support"
@@ -45,6 +46,7 @@ export interface Resource {
   type: ResourceType;
   id?: string;
   ownerId?: string;
+  riderId?: string;
   currentRole?: Role;
   targetRole?: Role;
   category?: ProductCategory;
@@ -279,14 +281,27 @@ function evaluateOrderPolicy(
   environment: Environment,
 ): PolicyDecision {
   if (action === "read") {
+    if (resource.id === "delivery_queue") {
+      if (subject.role === "rider" || isAdminOrSuperadmin(subject.role)) {
+        return allow("Delivery queue readable by rider, admin, or superadmin.");
+      }
+      return deny("Delivery queue is restricted to riders, admins, and superadmins.");
+    }
+
+    const isAssignedRider =
+      subject.role === "rider" &&
+      Boolean(resource.riderId) &&
+      resource.riderId === subject.id;
+
     if (
       resource.ownerId === subject.id ||
+      isAssignedRider ||
       subject.role === "support" ||
       subject.role === "pharmacist" ||
       subject.role === "inventory_manager" ||
       isAdminOrSuperadmin(subject.role)
     ) {
-      return allow("Order readable by owner or authorized operations staff.");
+      return allow("Order readable by owner, assigned rider, or authorized operations staff.");
     }
     return deny("Not authorized to view this order.");
   }
@@ -302,13 +317,33 @@ function evaluateOrderPolicy(
   }
 
   if (action === "fulfill") {
-    if (subject.role !== "inventory_manager" && !isAdminOrSuperadmin(subject.role)) {
-      return deny("Only an inventory manager, admin, or superadmin may fulfill orders.");
+    if (resource.id === "delivery_queue") {
+      if (subject.role === "rider" || isAdminOrSuperadmin(subject.role)) {
+        return allow("Delivery queue fulfillment permitted for riders, admins, and superadmins.");
+      }
+      return deny("Only riders, admins, or superadmins may claim or update deliveries.");
+    }
+
+    const assigneeId = resource.riderId ?? resource.ownerId;
+    const isStartedOrderWithoutAssignee =
+      Boolean(resource.status) &&
+      resource.status !== "pending" &&
+      !assigneeId;
+    const isEligibleRider =
+      subject.role === "rider" &&
+      !isStartedOrderWithoutAssignee &&
+      (!assigneeId || assigneeId === subject.id);
+    if (
+      !isEligibleRider &&
+      subject.role !== "inventory_manager" &&
+      !isAdminOrSuperadmin(subject.role)
+    ) {
+      return deny("Only the assigned rider, inventory manager, admin, or superadmin may fulfill or deliver orders.");
     }
     if (resource.requiresPrescription === true && resource.prescriptionApproved !== true) {
       return deny("Orders with prescription medicine require pharmacist-approved prescriptions.");
     }
-    return allow("Authorized staff may fulfill eligible order.");
+    return allow("Authorized staff or rider may fulfill eligible order.");
   }
 
   if (action === "refund") {
@@ -367,6 +402,16 @@ function evaluateUserPolicy(
       return allow("User profile readable by self or superadmin.");
     }
     return deny("Only superadmin may read other users or the user directory.");
+  }
+
+  if (action === "create") {
+    if (subject.role !== "superadmin") {
+      return deny("Only superadmin may provision new staff or rider users.");
+    }
+    if (!resource.targetRole || resource.targetRole === "superadmin") {
+      return deny("Cannot assign or provision superadmin via user management.");
+    }
+    return allow("Active superadmin may provision staff or rider accounts.");
   }
 
   if (action === "update") {
